@@ -39,6 +39,12 @@ try {
         exit;
     }
 
+    if (isset($user['trang_thai']) && $user['trang_thai'] === 'Đã xóa') {
+        setFlash('danger', 'Tài khoản này đã được xóa hoặc vô hiệu hóa.');
+        header('Location: ' . BASE_URL . '/pages/dang-nhap.php');
+        exit;
+    }
+
     if (!password_verify($password, $user['mat_khau'])) {
         setFlash('danger', 'Mật khẩu không chính xác!');
         header('Location: ' . BASE_URL . '/pages/dang-nhap.php');

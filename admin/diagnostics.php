@@ -110,7 +110,8 @@ $requiredTables = [
     'dat_san' => 'Dữ liệu đơn đặt sân bóng',
     'chi_tiet_dich_vu' => 'Chi tiết dịch vụ trong đơn đặt',
     'thanh_toan' => 'Dữ liệu thanh toán và doanh thu',
-    'tim_doi_bong' => 'Tin đăng tìm đối giao lưu bóng đá'
+    'tim_doi_bong' => 'Tin đăng tìm đối giao lưu bóng đá',
+    'yeu_cau_xoa_tai_khoan' => 'Yêu cầu và nhật ký xóa / ẩn danh tài khoản'
 ];
 
 try {
@@ -183,7 +184,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                       `email` varchar(100) DEFAULT NULL,
                       `so_dien_thoai` varchar(15) NOT NULL,
                       `mat_khau` varchar(255) NOT NULL,
+                      `trang_thai` enum('Hoạt động','Chờ xóa','Đã xóa') NOT NULL DEFAULT 'Hoạt động',
                       `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+                      `deleted_at` timestamp NULL DEFAULT NULL,
                       PRIMARY KEY (`id`)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
                 ");
@@ -303,6 +306,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     $created[] = 'san_bong.hinh_anh_dai_dien';
                 }
             } catch (Throwable $e) { $errors[] = "san_bong columns: " . $e->getMessage(); }
+        }
+
+        // Bổ sung cột trạng thái & deleted_at vào nguoi_dung nếu thiếu
+        if (in_array('nguoi_dung', $existingTables)) {
+            try {
+                $uCols = $pdo->query("SHOW COLUMNS FROM nguoi_dung")->fetchAll(PDO::FETCH_COLUMN);
+                if (!in_array('trang_thai', $uCols)) {
+                    $pdo->exec("ALTER TABLE `nguoi_dung` ADD COLUMN `trang_thai` ENUM('Hoạt động','Chờ xóa','Đã xóa') NOT NULL DEFAULT 'Hoạt động' AFTER `mat_khau`");
+                    $created[] = 'nguoi_dung.trang_thai';
+                }
+                if (!in_array('deleted_at', $uCols)) {
+                    $pdo->exec("ALTER TABLE `nguoi_dung` ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL AFTER `created_at`");
+                    $created[] = 'nguoi_dung.deleted_at';
+                }
+            } catch (Throwable $e) { $errors[] = "nguoi_dung columns: " . $e->getMessage(); }
+        }
+
+        // Tạo bảng yeu_cau_xoa_tai_khoan nếu thiếu
+        if (in_array('yeu_cau_xoa_tai_khoan', $missingTables)) {
+            try {
+                $pdo->exec("
+                    CREATE TABLE IF NOT EXISTS `yeu_cau_xoa_tai_khoan` (
+                      `id` INT(11) NOT NULL AUTO_INCREMENT,
+                      `nguoi_dung_id` INT(11) DEFAULT NULL,
+                      `user_id_goc` INT(11) NOT NULL,
+                      `thong_tin_an_danh` VARCHAR(150) DEFAULT NULL,
+                      `ly_do` TEXT DEFAULT NULL,
+                      `so_don_dat_san` INT(11) NOT NULL DEFAULT 0,
+                      `so_don_hoat_dong` INT(11) NOT NULL DEFAULT 0,
+                      `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt') NOT NULL DEFAULT 'Tự xóa ngay',
+                      `trang_thai` ENUM('Chờ duyệt', 'Đã hoàn thành', 'Đã từ chối') NOT NULL DEFAULT 'Chờ duyệt',
+                      `ghi_chu_xu_ly` TEXT DEFAULT NULL,
+                      `nguoi_xu_ly_id` INT(11) DEFAULT NULL,
+                      `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      `processed_at` TIMESTAMP NULL DEFAULT NULL,
+                      PRIMARY KEY (`id`),
+                      KEY `idx_ycx_nguoi_dung` (`nguoi_dung_id`),
+                      KEY `idx_ycx_trang_thai` (`trang_thai`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+                ");
+                $created[] = 'yeu_cau_xoa_tai_khoan';
+            } catch (Throwable $e) { $errors[] = "yeu_cau_xoa_tai_khoan: " . $e->getMessage(); }
         }
 
         // Tạo tài khoản Admin nếu chưa có

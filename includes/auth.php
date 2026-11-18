@@ -8,9 +8,50 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/functions.php';
 
 /**
+ * Kiểm tra & đồng bộ phiên đăng nhập với CSDL (tự động đăng xuất nếu tài khoản đã bị xóa/ẩn danh)
+ */
+function validateActiveUserSession($pdo = null) {
+    static $checked = false;
+    if ($checked || empty($_SESSION['user']['id'])) {
+        return;
+    }
+    $checked = true;
+
+    try {
+        if (!$pdo) {
+            $pdo = getDBConnection();
+        }
+        $stmt = $pdo->prepare("
+            SELECT u.*, r.ten_vai_tro
+            FROM nguoi_dung u
+            LEFT JOIN vai_tro r ON u.vai_tro_id = r.id
+            WHERE u.id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([(int)$_SESSION['user']['id']]);
+        $row = $stmt->fetch();
+
+        if (!$row || (isset($row['trang_thai']) && $row['trang_thai'] === 'Đã xóa')) {
+            logoutUser(true);
+            setFlash('warning', 'Tài khoản của bạn đã được xóa hoặc vô hiệu hóa khỏi hệ thống.');
+            return;
+        }
+
+        $_SESSION['user']['ho_ten']        = $row['ho_ten'];
+        $_SESSION['user']['email']         = $row['email'];
+        $_SESSION['user']['so_dien_thoai'] = $row['so_dien_thoai'];
+        $_SESSION['user']['vai_tro_id']    = (int)$row['vai_tro_id'];
+        $_SESSION['user']['ten_vai_tro']   = $row['ten_vai_tro'] ?? ($_SESSION['user']['ten_vai_tro'] ?? 'Khách hàng');
+    } catch (Throwable $e) {
+        // Bỏ qua an toàn nếu lỗi kết nối tạm thời
+    }
+}
+
+/**
  * Kiểm tra xem người dùng đã đăng nhập chưa
  */
 function isLoggedIn() {
+    validateActiveUserSession();
     return !empty($_SESSION['user']['id']);
 }
 
@@ -18,6 +59,7 @@ function isLoggedIn() {
  * Lấy thông tin người dùng hiện tại
  */
 function getCurrentUser() {
+    validateActiveUserSession();
     return $_SESSION['user'] ?? null;
 }
 
@@ -44,7 +86,9 @@ function requireLogin($redirectUrl = null) {
     if (!isLoggedIn()) {
         $target = $redirectUrl ?? $_SERVER['REQUEST_URI'];
         $_SESSION['redirect_after_login'] = $target;
-        setFlash('warning', 'Vui lòng đăng nhập để tiếp tục thao tác!');
+        if (empty($_SESSION['flash'])) {
+            setFlash('warning', 'Vui lòng đăng nhập để tiếp tục thao tác!');
+        }
         header('Location: ' . BASE_URL . '/pages/dang-nhap.php');
         exit;
     }
@@ -104,12 +148,42 @@ function loginUser($userRow) {
 }
 
 /**
- * Đăng xuất người dùng
+ * Đăng xuất người dùng, xóa sạch session & cookie xác thực
  */
-function logoutUser() {
-    $_SESSION['user'] = null;
-    unset($_SESSION['user']);
-    session_destroy();
+function logoutUser($restartSessionForFlash = true) {
+    $_SESSION = [];
+
+    if (!headers_sent()) {
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $params['path'] ?? '/',
+                $params['domain'] ?? '',
+                $params['secure'] ?? false,
+                $params['httponly'] ?? true
+            );
+        }
+
+        // Xóa các cookie xác thực nếu có trên trình duyệt
+        foreach (['remember_token', 'auth_token', 'bongda16h_auth', 'user_id'] as $cookieName) {
+            if (isset($_COOKIE[$cookieName])) {
+                setcookie($cookieName, '', time() - 3600, '/');
+            }
+        }
+    }
+
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_destroy();
+    }
+
+    // Tạo lại session trống mới hoàn toàn để giữ được flash message khi chuyển trang
+    if ($restartSessionForFlash && !headers_sent() && session_status() === PHP_SESSION_NONE) {
+        session_start();
+        session_regenerate_id(true);
+    }
 }
 
 /**

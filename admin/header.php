@@ -7,6 +7,17 @@ require_once __DIR__ . '/auth_check.php';
 
 $currentUser = getCurrentUser();
 $adminUri = $_SERVER['REQUEST_URI'];
+
+// Đếm số yêu cầu xóa tài khoản đang chờ duyệt (an toàn, không crash nếu bảng chưa tạo)
+$pendingDeleteCount = 0;
+if (isAdmin()) {
+    try {
+        $hdrPdo = getDBConnection();
+        $pendingDeleteCount = (int)$hdrPdo->query("SELECT COUNT(*) FROM yeu_cau_xoa_tai_khoan WHERE trang_thai = 'Chờ duyệt'")->fetchColumn();
+    } catch (Throwable $e) {
+        $pendingDeleteCount = 0;
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -100,6 +111,15 @@ $adminUri = $_SERVER['REQUEST_URI'];
                     <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php" class="admin-nav-link <?php echo str_contains($adminUri, 'nguoi-dung.php') ? 'active' : ''; ?>">
                         <i class="bi bi-people"></i>
                         <span>Người dùng & Phân quyền</span>
+                    </a>
+                </li>
+                <li class="admin-nav-item">
+                    <a href="<?php echo BASE_URL; ?>/admin/yeu-cau-xoa.php" class="admin-nav-link <?php echo str_contains($adminUri, 'yeu-cau-xoa.php') ? 'active' : ''; ?>">
+                        <i class="bi bi-person-x"></i>
+                        <span>Yêu cầu xóa tài khoản</span>
+                        <?php if ($pendingDeleteCount > 0): ?>
+                            <span class="badge bg-danger ms-auto rounded-pill"><?php echo $pendingDeleteCount; ?></span>
+                        <?php endif; ?>
                     </a>
                 </li>
                 <li class="admin-nav-item">

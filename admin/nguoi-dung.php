@@ -7,6 +7,7 @@ $pageTitle = 'Quản Lý Người Dùng & Vai Trò';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 require_once __DIR__ . '/auth_check.php';
 
 // Chỉ quản trị viên cấp cao nhất (vai_tro_id = 1) mới được quản lý tài khoản
@@ -14,6 +15,7 @@ requireAdmin();
 
 $pdo = getDBConnection();
 $currentUser = getCurrentUser();
+ensureAccountDeletionSchema($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -90,8 +92,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
 
+        $targetStmt = $pdo->prepare("SELECT id, vai_tro_id, trang_thai FROM nguoi_dung WHERE id = ? LIMIT 1");
+        $targetStmt->execute([$id]);
+        $targetUserRow = $targetStmt->fetch();
+
         if ($id === (int)$currentUser['id']) {
             setFlash('danger', 'Bạn không thể tự xóa tài khoản của chính mình!');
+        } elseif ($targetUserRow && (int)$targetUserRow['vai_tro_id'] === 1) {
+            setFlash('danger', 'Không cho phép xóa tài khoản Quản trị viên hệ thống!');
         } else {
             // Kiểm tra xem user có đơn đặt sân không
             $chk = $pdo->prepare("SELECT COUNT(*) FROM dat_san WHERE nguoi_dung_id = ?");
@@ -100,7 +108,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 setFlash('warning', 'Tài khoản này đã có lịch sử đặt sân, không thể xóa để bảo toàn dữ liệu lịch sử!');
             } else {
                 try {
-                    $pdo->prepare("DELETE FROM nguoi_dung WHERE id = ?")->execute([$id]);
+                    $pdo->prepare("UPDATE yeu_cau_xoa_tai_khoan SET nguoi_dung_id = NULL WHERE nguoi_dung_id = ?")->execute([$id]);
+                    $pdo->prepare("DELETE FROM nguoi_dung WHERE id = ? AND vai_tro_id != 1")->execute([$id]);
                     setFlash('success', 'Xóa tài khoản thành công!');
                 } catch (Exception $e) {
                     setFlash('danger', 'Lỗi xóa tài khoản: ' . $e->getMessage());
@@ -128,12 +137,18 @@ $roles = $pdo->query("SELECT * FROM vai_tro ORDER BY id ASC")->fetchAll();
 require_once __DIR__ . '/header.php';
 ?>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between mb-4">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
     <div>
         <h3 class="fw-bold text-navy mb-1">Quản Lý Người Dùng & Phân Quyền</h3>
         <p class="text-muted mb-0">Quản lý tài khoản quản trị viên, nhân viên và khách hàng</p>
     </div>
-    <div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?php echo BASE_URL; ?>/admin/yeu-cau-xoa.php" class="btn btn-outline-danger">
+            <i class="bi bi-person-x me-1"></i> Yêu cầu xóa tài khoản
+            <?php if (!empty($pendingDeleteCount)): ?>
+                <span class="badge bg-danger ms-1"><?php echo (int)$pendingDeleteCount; ?></span>
+            <?php endif; ?>
+        </a>
         <button type="button" class="btn btn-primary-pitch" data-bs-toggle="modal" data-bs-target="#addUserModal">
             <i class="bi bi-person-plus me-1"></i> Thêm Tài Khoản Mới
         </button>
@@ -153,6 +168,7 @@ require_once __DIR__ . '/header.php';
                     <th>Số điện thoại</th>
                     <th>Email</th>
                     <th>Vai trò</th>
+                    <th>Trạng thái</th>
                     <th>Số đơn đã đặt</th>
                     <th>Ngày tham gia</th>
                     <th class="text-end">Thao tác</th>
@@ -160,15 +176,26 @@ require_once __DIR__ . '/header.php';
             </thead>
             <tbody>
                 <?php foreach ($users as $u): ?>
-                    <tr>
+                    <?php
+                        $uStatus = $u['trang_thai'] ?? 'Hoạt động';
+                        $isDeletedUser = ($uStatus === 'Đã xóa');
+                        $isTargetAdmin = ((int)$u['vai_tro_id'] === 1);
+                    ?>
+                    <tr class="<?php echo $isDeletedUser ? 'opacity-75' : ''; ?>">
                         <td><strong>#<?php echo (int)$u['id']; ?></strong></td>
-                        <td class="fw-bold text-navy">
+                        <td class="fw-bold <?php echo $isDeletedUser ? 'text-muted fst-italic' : 'text-navy'; ?>">
                             <?php echo e($u['ho_ten']); ?>
                             <?php if ((int)$u['id'] === (int)$currentUser['id']): ?>
                                 <span class="badge bg-secondary-subtle text-secondary ms-1">Bạn</span>
                             <?php endif; ?>
                         </td>
-                        <td><?php echo e($u['so_dien_thoai']); ?></td>
+                        <td>
+                            <?php if ($isDeletedUser || isAnonymizedPhone($u['so_dien_thoai'])): ?>
+                                <span class="text-muted fst-italic small">Đã ẩn danh</span>
+                            <?php else: ?>
+                                <?php echo e($u['so_dien_thoai']); ?>
+                            <?php endif; ?>
+                        </td>
                         <td><?php echo e($u['email'] ?? '—'); ?></td>
                         <td>
                             <?php 
@@ -179,31 +206,44 @@ require_once __DIR__ . '/header.php';
                             ?>
                             <span class="badge <?php echo $badgeClass; ?>"><?php echo e($u['ten_vai_tro'] ?? 'Khách hàng'); ?></span>
                         </td>
+                        <td>
+                            <?php if ($uStatus === 'Đã xóa'): ?>
+                                <span class="badge bg-secondary">Đã xóa (Ẩn danh)</span>
+                            <?php elseif ($uStatus === 'Chờ xóa'): ?>
+                                <span class="badge bg-warning text-dark">Chờ duyệt xóa</span>
+                            <?php else: ?>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">Hoạt động</span>
+                            <?php endif; ?>
+                        </td>
                         <td><span class="badge bg-light text-dark border"><?php echo (int)$u['total_bookings']; ?> đơn</span></td>
                         <td><small class="text-muted"><?php echo formatDate($u['created_at']); ?></small></td>
                         <td class="text-end">
-                            <!-- Nút sửa vai trò -->
-                            <button type="button" class="btn btn-sm btn-outline-primary me-1" 
-                                    data-bs-toggle="modal" 
-                                    data-bs-target="#editRoleModal<?php echo $u['id']; ?>" title="Đổi vai trò">
-                                <i class="bi bi-person-gear"></i>
-                            </button>
-                            <!-- Nút reset pass -->
-                            <button type="button" class="btn btn-sm btn-outline-warning me-1" 
-                                    data-bs-toggle="modal" 
-                                    data-bs-target="#resetPassModal<?php echo $u['id']; ?>" title="Đổi mật khẩu">
-                                <i class="bi bi-key"></i>
-                            </button>
-                            <!-- Nút xóa -->
-                            <?php if ((int)$u['id'] !== (int)$currentUser['id']): ?>
-                                <form method="POST" class="d-inline" onsubmit="return confirm('Bạn có chắc chắn muốn xóa tài khoản này?');">
-                                    <?php echo getCsrfField(); ?>
-                                    <input type="hidden" name="action" value="delete">
-                                    <input type="hidden" name="id" value="<?php echo (int)$u['id']; ?>">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
-                                </form>
+                            <?php if ($isDeletedUser): ?>
+                                <span class="text-muted small fst-italic">Đã đóng</span>
+                            <?php else: ?>
+                                <!-- Nút sửa vai trò -->
+                                <button type="button" class="btn btn-sm btn-outline-primary me-1" 
+                                        data-bs-toggle="modal" 
+                                        data-bs-target="#editRoleModal<?php echo $u['id']; ?>" title="Đổi vai trò">
+                                    <i class="bi bi-person-gear"></i>
+                                </button>
+                                <!-- Nút reset pass -->
+                                <button type="button" class="btn btn-sm btn-outline-warning me-1" 
+                                        data-bs-toggle="modal" 
+                                        data-bs-target="#resetPassModal<?php echo $u['id']; ?>" title="Đổi mật khẩu">
+                                    <i class="bi bi-key"></i>
+                                </button>
+                                <!-- Nút xóa (không cho phép xóa chính mình hoặc Admin) -->
+                                <?php if ((int)$u['id'] !== (int)$currentUser['id'] && !$isTargetAdmin): ?>
+                                    <form method="POST" class="d-inline" onsubmit="return confirm('Bạn có chắc chắn muốn xóa tài khoản này?');">
+                                        <?php echo getCsrfField(); ?>
+                                        <input type="hidden" name="action" value="delete">
+                                        <input type="hidden" name="id" value="<?php echo (int)$u['id']; ?>">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Xóa tài khoản">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
                             <?php endif; ?>
                         </td>
                     </tr>

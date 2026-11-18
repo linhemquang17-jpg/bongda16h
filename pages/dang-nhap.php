@@ -68,5 +68,17 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
+<?php if (isset($_GET['account_deleted']) && $_GET['account_deleted'] === '1'): ?>
+<script>
+    try {
+        localStorage.clear();
+        sessionStorage.clear();
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', window.location.pathname);
+        }
+    } catch (e) {}
+</script>
+<?php endif; ?>
+
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
 

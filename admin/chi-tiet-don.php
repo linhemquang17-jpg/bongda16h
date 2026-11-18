@@ -8,6 +8,7 @@ $pageTitle = 'Chi Tiết Đơn Đặt Sân';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 require_once __DIR__ . '/auth_check.php';
 
 // Xác thực tham số ID là số nguyên dương hợp lệ
@@ -299,9 +300,18 @@ require_once __DIR__ . '/header.php';
                 <span><i class="bi bi-person text-primary me-2"></i> Khách Hàng</span>
             </div>
             <div class="admin-card-body">
-                <div class="mb-2"><strong>Họ tên:</strong> <?php echo e($booking['ten_khach'] ?? 'Khách vãng lai'); ?></div>
-                <div class="mb-2"><strong>Số điện thoại:</strong> <a href="tel:<?php echo e($booking['sdt_khach'] ?? ''); ?>"><?php echo e($booking['sdt_khach'] ?? 'Chưa có'); ?></a></div>
-                <div class="mb-2"><strong>Email:</strong> <?php echo e($booking['email_khach'] ?? 'Chưa có'); ?></div>
+                <div class="mb-2"><strong>Họ tên:</strong> <?php echo e($booking['ten_khach'] ?? 'Khách hàng đã xóa'); ?></div>
+                <div class="mb-2">
+                    <strong>Số điện thoại:</strong>
+                    <?php if (isAnonymizedPhone($booking['sdt_khach'] ?? '')): ?>
+                        <span class="text-muted fst-italic">Đã ẩn (Tài khoản đã xóa)</span>
+                    <?php elseif (!empty($booking['sdt_khach'])): ?>
+                        <a href="tel:<?php echo e($booking['sdt_khach']); ?>"><?php echo e($booking['sdt_khach']); ?></a>
+                    <?php else: ?>
+                        <span class="text-muted">Chưa có</span>
+                    <?php endif; ?>
+                </div>
+                <div class="mb-2"><strong>Email:</strong> <?php echo e($booking['email_khach'] ?? 'Chưa có / Đã ẩn'); ?></div>
                 <div class="mb-0"><strong>Trạng thái đơn:</strong> <?php echo renderBookingStatusBadge($booking['trang_thai_dat']); ?></div>
             </div>
         </div>

@@ -7,6 +7,7 @@ $pageTitle = 'Quản Lý Đơn Đặt Sân';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
@@ -233,8 +234,8 @@ require_once __DIR__ . '/header.php';
                                 <small class="text-muted d-block"><?php echo formatDate($b['created_at']); ?></small>
                             </td>
                             <td>
-                                <div class="fw-semibold"><?php echo e($b['ten_khach']); ?></div>
-                                <small class="text-muted"><i class="bi bi-telephone me-1"></i><?php echo e($b['sdt_khach']); ?></small>
+                                <div class="fw-semibold"><?php echo e($b['ten_khach'] ?? 'Khách hàng đã xóa'); ?></div>
+                                <small class="text-muted"><i class="bi bi-telephone me-1"></i><?php echo isAnonymizedPhone($b['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($b['sdt_khach'] ?? '—'); ?></small>
                             </td>
                             <td>
                                 <div class="fw-semibold text-primary"><?php echo e($b['ten_san']); ?></div>

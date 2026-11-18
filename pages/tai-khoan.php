@@ -7,6 +7,7 @@ $pageTitle = 'Tài Khoản Của Tôi';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 
 requireLogin();
 
@@ -14,9 +15,37 @@ $currentUser = getCurrentUser();
 $userId = (int)$currentUser['id'];
 $pdo = getDBConnection();
 
+ensureAccountDeletionSchema($pdo);
+
 $stmt = $pdo->prepare("SELECT u.*, r.ten_vai_tro FROM nguoi_dung u LEFT JOIN vai_tro r ON u.vai_tro_id = r.id WHERE u.id = ?");
 $stmt->execute([$userId]);
 $user = $stmt->fetch();
+
+if (!$user || (isset($user['trang_thai']) && $user['trang_thai'] === 'Đã xóa')) {
+    logoutUser(true);
+    setFlash('warning', 'Tài khoản không tồn tại hoặc đã bị xóa.');
+    header('Location: ' . BASE_URL . '/pages/dang-nhap.php');
+    exit;
+}
+
+$bookingSummary = getUserBookingSummary($pdo, $userId);
+$pendingDeleteRequest = null;
+try {
+    $reqStmt = $pdo->prepare("SELECT * FROM yeu_cau_xoa_tai_khoan WHERE nguoi_dung_id = ? AND trang_thai = 'Chờ duyệt' ORDER BY id DESC LIMIT 1");
+    $reqStmt->execute([$userId]);
+    $pendingDeleteRequest = $reqStmt->fetch();
+} catch (Throwable $e) {}
+
+$latestRejectedRequest = null;
+if (!$pendingDeleteRequest) {
+    try {
+        $rejStmt = $pdo->prepare("SELECT * FROM yeu_cau_xoa_tai_khoan WHERE nguoi_dung_id = ? AND trang_thai = 'Đã từ chối' ORDER BY id DESC LIMIT 1");
+        $rejStmt->execute([$userId]);
+        $latestRejectedRequest = $rejStmt->fetch();
+    } catch (Throwable $e) {}
+}
+
+$isCustomerAccount = ((int)($user['vai_tro_id'] ?? 0) === 3);
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -54,6 +83,9 @@ require_once __DIR__ . '/../includes/header.php';
             <div class="list-group rounded-4 shadow-sm border-0">
                 <a href="<?php echo BASE_URL; ?>/pages/lich-su-dat-san.php" class="list-group-item list-group-item-action py-3">
                     <i class="bi bi-clock-history me-2 text-success"></i> Xem lịch sử đặt sân của tôi
+                </a>
+                <a href="#quan-ly-tai-khoan" class="list-group-item list-group-item-action py-3">
+                    <i class="bi bi-gear me-2 text-secondary"></i> Cài đặt tài khoản
                 </a>
                 <?php if (isStaffOrAdmin()): ?>
                     <a href="<?php echo BASE_URL; ?>/admin/index.php" class="list-group-item list-group-item-action py-3 text-primary fw-semibold">
@@ -102,7 +134,7 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
 
             <!-- Form đổi mật khẩu -->
-            <div class="card border-0 shadow-sm rounded-4 p-4">
+            <div class="card border-0 shadow-sm rounded-4 p-4 mb-4">
                 <h5 class="fw-bold text-navy mb-3"><i class="bi bi-key text-warning me-2"></i> Đổi Mật Khẩu</h5>
                 <form action="<?php echo BASE_URL; ?>/actions/process_profile.php" method="POST">
                     <?php echo getCsrfField(); ?>
@@ -129,9 +161,194 @@ require_once __DIR__ . '/../includes/header.php';
                     </button>
                 </form>
             </div>
+
+            <!-- Cài đặt & Quản lý tài khoản / Xóa tài khoản -->
+            <div class="card border-danger border-opacity-25 shadow-sm rounded-4 p-4" id="quan-ly-tai-khoan">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <h5 class="fw-bold text-danger mb-0">
+                        <i class="bi bi-gear-fill me-2"></i> Cài Đặt & Quản Lý Tài Khoản
+                    </h5>
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">
+                        Vùng thao tác nhạy cảm
+                    </span>
+                </div>
+
+                <?php if (!$isCustomerAccount): ?>
+                    <div class="alert alert-info border-0 mb-0 small">
+                        <i class="bi bi-shield-lock-fill me-2"></i>
+                        Tài khoản <strong><?php echo e($user['ten_vai_tro'] ?? 'Quản trị / Nhân viên'); ?></strong> được bảo vệ để đảm bảo an toàn vận hành hệ thống, không thể tự xóa trực tiếp tại đây.
+                    </div>
+                <?php else: ?>
+                    <?php if ($pendingDeleteRequest): ?>
+                        <div class="alert alert-warning border border-warning rounded-3 mb-3">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                                <div>
+                                    <h6 class="fw-bold mb-1">
+                                        <i class="bi bi-hourglass-split me-1"></i> Yêu cầu xóa tài khoản đang chờ duyệt
+                                    </h6>
+                                    <div class="small mb-1">
+                                        <strong>Thời điểm gửi:</strong> <?php echo formatDateTime($pendingDeleteRequest['created_at']); ?>
+                                        &nbsp;|&nbsp;
+                                        <strong>Trạng thái:</strong> <span class="badge bg-warning text-dark">Chờ duyệt</span>
+                                    </div>
+                                    <?php if (!empty($pendingDeleteRequest['ghi_chu_xu_ly'])): ?>
+                                        <p class="small mb-0 text-dark"><?php echo e($pendingDeleteRequest['ghi_chu_xu_ly']); ?></p>
+                                    <?php endif; ?>
+                                </div>
+                                <form action="<?php echo BASE_URL; ?>/actions/process_delete_account.php" method="POST" onsubmit="return confirm('Bạn muốn hủy yêu cầu xóa tài khoản này?');">
+                                    <?php echo getCsrfField(); ?>
+                                    <input type="hidden" name="action" value="cancel_delete_request">
+                                    <button type="submit" class="btn btn-sm btn-outline-dark">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i> Hủy yêu cầu xóa
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    <?php elseif ($latestRejectedRequest): ?>
+                        <div class="alert alert-secondary border-0 small mb-3">
+                            <i class="bi bi-info-circle me-1"></i>
+                            Yêu cầu xóa gần nhất lúc <?php echo formatDateTime($latestRejectedRequest['created_at']); ?> đã đóng:
+                            <strong><?php echo e($latestRejectedRequest['ghi_chu_xu_ly'] ?? 'Đã từ chối / Đã hủy'); ?></strong>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ($bookingSummary['active_count'] > 0): ?>
+                        <div class="alert alert-warning border-0 bg-warning-subtle rounded-3 mb-3 small">
+                            <div class="fw-bold text-dark mb-1">
+                                <i class="bi bi-calendar-exclamation me-1"></i>
+                                Tài khoản hiện có <?php echo (int)$bookingSummary['active_count']; ?> đơn đặt sân đang chờ xác nhận hoặc sắp / đang diễn ra:
+                            </div>
+                            <ul class="mb-2 ps-3">
+                                <?php foreach (array_slice($bookingSummary['active_bookings'], 0, 5) as $ab): ?>
+                                    <li>
+                                        <a href="<?php echo BASE_URL; ?>/pages/chi-tiet-don.php?id=<?php echo (int)$ab['id']; ?>" class="fw-semibold text-decoration-none">
+                                            #BD16H<?php echo (int)$ab['id']; ?>
+                                        </a>
+                                        - <?php echo e($ab['ten_san'] ?? 'Sân bóng'); ?>
+                                        (<?php echo formatDate($ab['ngay_dat']); ?>, <?php echo substr($ab['gio_bat_dau'], 0, 5); ?> - <?php echo substr($ab['gio_ket_thuc'], 0, 5); ?>)
+                                        - <strong><?php echo e($ab['trang_thai_dat']); ?></strong>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                            <a href="<?php echo BASE_URL; ?>/pages/lich-su-dat-san.php" class="btn btn-sm btn-outline-dark">
+                                <i class="bi bi-clock-history me-1"></i> Kiểm tra / Hủy đơn chờ xác nhận
+                            </a>
+                        </div>
+                    <?php endif; ?>
+
+                    <p class="text-muted small mb-3">
+                        Khi xóa tài khoản, bạn sẽ không thể đăng nhập lại vào hệ thống BongDa16h:
+                    </p>
+                    <ul class="text-muted small mb-4 ps-3">
+                        <li>Nếu tài khoản chưa có lịch sử đặt sân, thông tin tài khoản sẽ được xóa khỏi hệ thống.</li>
+                        <li>Nếu tài khoản đã có đơn đặt sân hoặc giao dịch thanh toán, thông tin cá nhân (họ tên, SĐT, email) sẽ được <strong>ẩn danh hóa</strong> và lịch sử giao dịch được giữ lại để phục vụ đối soát.</li>
+                    </ul>
+
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 pt-3 border-top">
+                        <div class="small text-muted">
+                            <i class="bi bi-exclamation-circle text-danger me-1"></i>
+                            Thao tác yêu cầu xác minh bằng mật khẩu hiện tại.
+                        </div>
+                        <?php if ($pendingDeleteRequest): ?>
+                            <button type="button" class="btn btn-danger px-4" disabled>
+                                <i class="bi bi-trash3 me-1"></i> Xóa tài khoản (Đang chờ duyệt)
+                            </button>
+                        <?php else: ?>
+                            <button type="button" class="btn btn-danger px-4" data-bs-toggle="modal" data-bs-target="#deleteAccountModal">
+                                <i class="bi bi-trash3 me-1"></i> Xóa tài khoản
+                            </button>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
 </div>
+
+<?php if ($isCustomerAccount && !$pendingDeleteRequest): ?>
+<!-- MODAL XÁC NHẬN XÓA TÀI KHOẢN -->
+<div class="modal fade" id="deleteAccountModal" tabindex="-1" aria-labelledby="deleteAccountModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow rounded-4 overflow-hidden">
+            <form action="<?php echo BASE_URL; ?>/actions/process_delete_account.php" method="POST" autocomplete="off">
+                <?php echo getCsrfField(); ?>
+                <input type="hidden" name="action" value="delete_account">
+
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold" id="deleteAccountModalLabel">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i> Xác Nhận Xóa Tài Khoản
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <div class="alert alert-danger border-0 bg-danger-subtle text-danger-emphasis small mb-3">
+                        <i class="bi bi-shield-exclamation me-1 fs-6 align-middle"></i>
+                        <strong>Cảnh báo:</strong> Bạn có chắc chắn muốn xóa tài khoản? Thao tác này có thể khiến bạn mất quyền truy cập vào tài khoản và dữ liệu cá nhân liên quan.
+                    </div>
+
+                    <?php if ($bookingSummary['active_count'] > 0): ?>
+                        <div class="alert alert-warning border-0 small mb-3">
+                            <strong>Lưu ý quan trọng:</strong> Tài khoản của bạn đang có <strong><?php echo (int)$bookingSummary['active_count']; ?></strong> đơn đặt sân chờ xác nhận hoặc đang / sắp diễn ra. Khi bấm xác nhận, yêu cầu sẽ được gửi tới <strong>Quản trị viên duyệt</strong> (hoặc bạn có thể bấm Hủy để hủy đơn chờ xác nhận trước khi xóa ngay).
+                        </div>
+                    <?php elseif ($bookingSummary['total_bookings'] > 0): ?>
+                        <div class="alert alert-light border small text-muted mb-3">
+                            Tài khoản có <strong><?php echo (int)$bookingSummary['total_bookings']; ?></strong> đơn đặt sân lịch sử. Dữ liệu cá nhân sẽ được ẩn danh hóa và hóa đơn đối soát vẫn được bảo toàn theo quy định.
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="mb-3">
+                        <label for="ly_do_xoa" class="form-label small fw-semibold">Lý do xóa tài khoản <span class="text-muted fw-normal">(không bắt buộc)</span></label>
+                        <textarea name="ly_do" id="ly_do_xoa" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="Chia sẻ lý do giúp BongDa16h cải thiện dịch vụ..."></textarea>
+                    </div>
+
+                    <div class="mb-1">
+                        <label for="delete_mat_khau_hien_tai" class="form-label small fw-semibold">
+                            Nhập mật khẩu hiện tại để xác minh <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light"><i class="bi bi-lock text-muted"></i></span>
+                            <input type="password" name="mat_khau_hien_tai" id="delete_mat_khau_hien_tai" class="form-control" placeholder="Nhập mật khẩu hiện tại..." autocomplete="off" required>
+                            <button class="btn btn-outline-secondary" type="button" id="toggleDeletePassBtn" aria-label="Hiện/ẩn mật khẩu">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-0 d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="btn btn-danger px-4 fw-semibold">
+                        <i class="bi bi-trash3 me-1"></i> Xác nhận xóa tài khoản
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const toggleBtn = document.getElementById('toggleDeletePassBtn');
+    const passInput = document.getElementById('delete_mat_khau_hien_tai');
+    if (toggleBtn && passInput) {
+        toggleBtn.addEventListener('click', function () {
+            const isHidden = passInput.type === 'password';
+            passInput.type = isHidden ? 'text' : 'password';
+            this.innerHTML = isHidden ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
+        });
+    }
+
+    const modalEl = document.getElementById('deleteAccountModal');
+    if (modalEl && passInput) {
+        modalEl.addEventListener('shown.bs.modal', function () {
+            passInput.value = '';
+            passInput.focus();
+        });
+    }
+});
+</script>
+<?php endif; ?>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
 

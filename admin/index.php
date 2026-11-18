@@ -7,6 +7,7 @@ $pageTitle = 'Bảng Điều Khiển Tổng Quan';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
@@ -65,9 +66,9 @@ try {
                s.ten_san, c.ten_cum_san,
                t.phuong_thuc_thanh_toan, t.trang_thai_thanh_toan
         FROM dat_san d
-        JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
-        JOIN san_bong s ON d.san_bong_id = s.id
-        JOIN cum_san c ON s.cum_san_id = c.id
+        LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
+        LEFT JOIN san_bong s ON d.san_bong_id = s.id
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
         LEFT JOIN thanh_toan t ON d.id = t.dat_san_id
         ORDER BY d.id DESC
         LIMIT 6
@@ -84,9 +85,9 @@ try {
                u.ho_ten as ten_khach, u.so_dien_thoai as sdt_khach,
                s.ten_san, c.ten_cum_san
         FROM dat_san d
-        JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
-        JOIN san_bong s ON d.san_bong_id = s.id
-        JOIN cum_san c ON s.cum_san_id = c.id
+        LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
+        LEFT JOIN san_bong s ON d.san_bong_id = s.id
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
         WHERE d.ngay_dat = ? AND d.trang_thai_dat != 'Đã hủy'
         ORDER BY d.gio_bat_dau ASC
     ");
@@ -215,8 +216,10 @@ require_once __DIR__ . '/header.php';
                                 <tr>
                                     <td><strong>#BD16H<?php echo (int)$b['id']; ?></strong></td>
                                     <td>
-                                        <div class="fw-semibold"><?php echo e($b['ten_khach']); ?></div>
-                                        <small class="text-muted"><?php echo e($b['sdt_khach']); ?></small>
+                                        <div class="fw-semibold"><?php echo e($b['ten_khach'] ?? 'Khách hàng đã xóa'); ?></div>
+                                        <small class="text-muted">
+                                            <?php echo isAnonymizedPhone($b['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($b['sdt_khach'] ?? '—'); ?>
+                                        </small>
                                     </td>
                                     <td>
                                         <div><?php echo e($b['ten_san']); ?></div>
@@ -262,7 +265,11 @@ require_once __DIR__ . '/header.php';
                                     <?php echo renderBookingStatusBadge($td['trang_thai_dat']); ?>
                                 </div>
                                 <div class="small fw-semibold"><?php echo e($td['ten_san']); ?> (<?php echo e($td['ten_cum_san']); ?>)</div>
-                                <div class="small text-muted"><i class="bi bi-person me-1"></i> <?php echo e($td['ten_khach']); ?> - <?php echo e($td['sdt_khach']); ?></div>
+                                <div class="small text-muted">
+                                    <i class="bi bi-person me-1"></i>
+                                    <?php echo e($td['ten_khach'] ?? 'Khách hàng đã xóa'); ?>
+                                    - <?php echo isAnonymizedPhone($td['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($td['sdt_khach'] ?? '—'); ?>
+                                </div>
                             </div>
                         <?php endforeach; ?>
                     </div>

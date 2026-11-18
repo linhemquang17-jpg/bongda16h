@@ -7,6 +7,7 @@ $pageTitle = 'Quản Lý Thanh Toán & Doanh Thu';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
@@ -88,10 +89,10 @@ try {
                u.ho_ten as ten_khach, u.so_dien_thoai as sdt_khach,
                s.ten_san, c.ten_cum_san
         FROM thanh_toan t
-        JOIN dat_san d ON t.dat_san_id = d.id
-        JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
-        JOIN san_bong s ON d.san_bong_id = s.id
-        JOIN cum_san c ON s.cum_san_id = c.id
+        LEFT JOIN dat_san d ON t.dat_san_id = d.id
+        LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
+        LEFT JOIN san_bong s ON d.san_bong_id = s.id
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
         {$whereClause}
         ORDER BY t.id DESC
     ";
@@ -226,8 +227,10 @@ require_once __DIR__ . '/header.php';
                                 </a>
                             </td>
                             <td>
-                                <div class="fw-semibold"><?php echo e($p['ten_khach']); ?></div>
-                                <small class="text-muted"><?php echo e($p['sdt_khach']); ?></small>
+                                <div class="fw-semibold"><?php echo e($p['ten_khach'] ?? 'Khách hàng đã xóa'); ?></div>
+                                <small class="text-muted">
+                                    <?php echo isAnonymizedPhone($p['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($p['sdt_khach'] ?? '—'); ?>
+                                </small>
                             </td>
                             <td>
                                 <div><?php echo e($p['ten_san']); ?></div>

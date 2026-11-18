@@ -7,6 +7,7 @@ $pageTitle = 'Chi Tiết Đơn Đặt Sân';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/account_deletion.php';
 
 $bookingId = (int)($_GET['id'] ?? 0);
 if (!$bookingId) {
@@ -117,11 +118,11 @@ require_once __DIR__ . '/../includes/header.php';
                 <div class="row g-3 mb-4">
                     <div class="col-md-6">
                         <small class="text-muted d-block">Khách hàng:</small>
-                        <strong class="fs-6"><?php echo e($booking['ten_khach']); ?></strong>
+                        <strong class="fs-6"><?php echo e($booking['ten_khach'] ?? 'Khách hàng đã xóa'); ?></strong>
                     </div>
                     <div class="col-md-6">
                         <small class="text-muted d-block">Số điện thoại liên hệ:</small>
-                        <strong class="fs-6"><?php echo e($booking['sdt_khach']); ?></strong>
+                        <strong class="fs-6"><?php echo isAnonymizedPhone($booking['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($booking['sdt_khach'] ?? 'Chưa có'); ?></strong>
                     </div>
                     <div class="col-md-6">
                         <small class="text-muted d-block">Thời gian tạo đơn:</small>
@@ -250,7 +251,7 @@ require_once __DIR__ . '/../includes/header.php';
 
                     <div class="small bg-light p-3 rounded-3">
                         <div><strong>Ngân hàng:</strong> MBBank (Quân Đội)</div>
-                        <div><strong>Số tài khoản:</strong> <code>0981122334</code></div>
+                        <div><strong>Số tài khoản:</strong> <code>0898785001</code></div>
                         <div><strong>Chủ tài khoản:</strong> BONGDA16H SPORT</div>
                         <div><strong>Số tiền:</strong> <span class="text-danger fw-bold"><?php echo formatCurrency($booking['tong_tien']); ?></span></div>
                         <div><strong>Nội dung CK:</strong> <code class="text-danger fw-bold">BD16H<?php echo $booking['id']; ?></code></div>

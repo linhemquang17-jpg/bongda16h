@@ -205,7 +205,9 @@ CREATE TABLE IF NOT EXISTS `nguoi_dung` (
   `email` varchar(100) DEFAULT NULL,
   `so_dien_thoai` varchar(15) NOT NULL,
   `mat_khau` varchar(255) NOT NULL,
+  `trang_thai` enum('Hoạt động','Chờ xóa','Đã xóa') NOT NULL DEFAULT 'Hoạt động',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `deleted_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -216,7 +218,7 @@ CREATE TABLE IF NOT EXISTS `nguoi_dung` (
 
 LOCK TABLES `nguoi_dung` WRITE;
 /*!40000 ALTER TABLE `nguoi_dung` DISABLE KEYS */;
-INSERT IGNORE INTO `nguoi_dung` VALUES (1,1,'Quản Trị Viên Hệ Thống','admin@bongda16h.vn','0981122334','$2y$10$LAeSyAsQ0y2LfVd2PRbK5.O4tSZc0OJsLs5wi0ATkuHs4fY7pXGNe','2026-10-15 15:16:13'),(2,3,'Nguyễn Văn Test','test@test.com','0919888999','$2y$10$iDRMzdChPE.RDW7KDvvN9eEaTralFov/e6W4U5YWYmau/vG9t8phq','2026-10-15 15:23:50');
+INSERT IGNORE INTO `nguoi_dung` (`id`, `vai_tro_id`, `ho_ten`, `email`, `so_dien_thoai`, `mat_khau`, `created_at`) VALUES (1,1,'Quản Trị Viên Hệ Thống','admin@bongda16h.vn','0981122334','$2y$10$LAeSyAsQ0y2LfVd2PRbK5.O4tSZc0OJsLs5wi0ATkuHs4fY7pXGNe','2026-10-15 15:16:13'),(2,3,'Nguyễn Văn Test','test@test.com','0919888999','$2y$10$iDRMzdChPE.RDW7KDvvN9eEaTralFov/e6W4U5YWYmau/vG9t8phq','2026-10-15 15:23:50');
 /*!40000 ALTER TABLE `nguoi_dung` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -369,6 +371,28 @@ VALUES
 
 (4, NULL, 3, 6, 'FC Sinh Viên ĐHV', 'https://images.unsplash.com/photo-1551958219-acbc608c6377?auto=format&fit=crop&w=400&q=80', 'Sân 7 người', '01 Nguyễn Văn Trỗi, Bến Thủy, Vinh', 105.68233300, 18.67233300, CURDATE() + INTERVAL 3 DAY, '17:00:00', 90, 'Phong trào', 'Đội sinh viên năng động đá giao lưu cuối tuần. Mong tìm được các bạn sinh viên hoặc cựu sinh viên giao lưu kết nối.', 'Quang Huy', '0977889900', '0977889900', 'Đang tìm đối', NOW());
 
+-- =============================================================================
+-- BANG 12: YEU CAU XOA TAI KHOAN (ACCOUNT DELETION REQUESTS & LOGS)
+-- =============================================================================
 
+CREATE TABLE IF NOT EXISTS `yeu_cau_xoa_tai_khoan` (
+  `id` INT(11) NOT NULL AUTO_INCREMENT,
+  `nguoi_dung_id` INT(11) DEFAULT NULL,
+  `user_id_goc` INT(11) NOT NULL,
+  `thong_tin_an_danh` VARCHAR(150) DEFAULT NULL,
+  `ly_do` TEXT DEFAULT NULL,
+  `so_don_dat_san` INT(11) NOT NULL DEFAULT 0,
+  `so_don_hoat_dong` INT(11) NOT NULL DEFAULT 0,
+  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt') NOT NULL DEFAULT 'Tự xóa ngay',
+  `trang_thai` ENUM('Chờ duyệt', 'Đã hoàn thành', 'Đã từ chối') NOT NULL DEFAULT 'Chờ duyệt',
+  `ghi_chu_xu_ly` TEXT DEFAULT NULL,
+  `nguoi_xu_ly_id` INT(11) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `processed_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ycx_nguoi_dung` (`nguoi_dung_id`),
+  KEY `idx_ycx_trang_thai` (`trang_thai`),
+  CONSTRAINT `fk_ycx_nguoi_dung` FOREIGN KEY (`nguoi_dung_id`) REFERENCES `nguoi_dung` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
