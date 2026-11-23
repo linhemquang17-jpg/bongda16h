@@ -316,7 +316,12 @@ require_once __DIR__ . '/header.php';
                                 <?php endif; ?>
                             </td>
                             <td style="max-width: 240px;">
-                                <span class="badge <?php echo $req['hinh_thuc'] === 'Chờ Admin duyệt' ? 'bg-warning-subtle text-dark border border-warning' : 'bg-info-subtle text-dark'; ?> mb-1">
+                                <?php
+                                    $typeBadgeCls = 'bg-info-subtle text-dark';
+                                    if ($req['hinh_thuc'] === 'Chờ Admin duyệt') $typeBadgeCls = 'bg-warning-subtle text-dark border border-warning';
+                                    elseif ($req['hinh_thuc'] === 'Admin xóa trực tiếp') $typeBadgeCls = 'bg-danger-subtle text-danger border border-danger';
+                                ?>
+                                <span class="badge <?php echo $typeBadgeCls; ?> mb-1">
                                     <?php echo e($req['hinh_thuc']); ?>
                                 </span>
                                 <div class="small text-muted">

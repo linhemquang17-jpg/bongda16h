@@ -61,8 +61,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id       = (int)($_POST['id'] ?? 0);
         $vaiTroId = (int)($_POST['vai_tro_id'] ?? 3);
 
-        // Không cho phép tự hạ quyền tài khoản của chính mình
-        if ($id === (int)$currentUser['id'] && $vaiTroId !== 1) {
+        $chkUser = $pdo->prepare("SELECT id, vai_tro_id, trang_thai FROM nguoi_dung WHERE id = ? LIMIT 1");
+        $chkUser->execute([$id]);
+        $editTarget = $chkUser->fetch();
+
+        if (!$editTarget || ($editTarget['trang_thai'] ?? 'Hoạt động') === 'Đã xóa') {
+            setFlash('danger', 'Tài khoản không tồn tại hoặc đã bị xóa, không thể phân quyền!');
+        } elseif ($id === (int)$currentUser['id'] && $vaiTroId !== 1) {
             setFlash('danger', 'Bạn không thể tự hạ quyền Quản trị viên của chính mình!');
         } else {
             try {
@@ -77,7 +82,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id      = (int)($_POST['id'] ?? 0);
         $newPass = $_POST['mat_khau_moi'] ?? '';
 
-        if (strlen($newPass) < 6) {
+        $chkUser = $pdo->prepare("SELECT id, trang_thai FROM nguoi_dung WHERE id = ? LIMIT 1");
+        $chkUser->execute([$id]);
+        $resetTarget = $chkUser->fetch();
+
+        if (!$resetTarget || ($resetTarget['trang_thai'] ?? 'Hoạt động') === 'Đã xóa') {
+            setFlash('danger', 'Không thể đặt lại mật khẩu cho tài khoản đã bị xóa!');
+        } elseif (strlen($newPass) < 6) {
             setFlash('danger', 'Mật khẩu mới phải có ít nhất 6 ký tự!');
         } else {
             try {
@@ -90,47 +101,130 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif ($action === 'delete') {
-        $id = (int)($_POST['id'] ?? 0);
+        $id            = (int)($_POST['id'] ?? 0);
+        $confirmPhone  = sanitize($_POST['confirm_phone'] ?? '');
+        $lyDo          = sanitize($_POST['ly_do'] ?? '');
+        $allowActive   = !empty($_POST['confirm_active_override']);
 
-        $targetStmt = $pdo->prepare("SELECT id, vai_tro_id, trang_thai FROM nguoi_dung WHERE id = ? LIMIT 1");
+        $targetStmt = $pdo->prepare("SELECT * FROM nguoi_dung WHERE id = ? LIMIT 1");
         $targetStmt->execute([$id]);
         $targetUserRow = $targetStmt->fetch();
 
-        if ($id === (int)$currentUser['id']) {
-            setFlash('danger', 'Bạn không thể tự xóa tài khoản của chính mình!');
-        } elseif ($targetUserRow && (int)$targetUserRow['vai_tro_id'] === 1) {
+        if ($id <= 0 || !$targetUserRow) {
+            setFlash('danger', 'Không tìm thấy tài khoản cần xóa trong hệ thống (hoặc đã được xóa trước đó)!');
+        } elseif ($id === (int)$currentUser['id']) {
+            setFlash('danger', 'Bạn không thể tự xóa tài khoản Quản trị viên của chính mình!');
+        } elseif ((int)$targetUserRow['vai_tro_id'] === 1) {
             setFlash('danger', 'Không cho phép xóa tài khoản Quản trị viên hệ thống!');
+        } elseif (($targetUserRow['trang_thai'] ?? 'Hoạt động') === 'Đã xóa') {
+            setFlash('warning', 'Tài khoản này đã được xóa / vô hiệu hóa trước đó.');
+        } elseif ($confirmPhone === '' || $targetUserRow['so_dien_thoai'] !== $confirmPhone) {
+            setFlash('danger', 'Số điện thoại đối chiếu không khớp với tài khoản #' . $id . '. Thao tác đã bị hủy để tránh xóa nhầm khách hàng!');
         } else {
-            // Kiểm tra xem user có đơn đặt sân không
-            $chk = $pdo->prepare("SELECT COUNT(*) FROM dat_san WHERE nguoi_dung_id = ?");
-            $chk->execute([$id]);
-            if ($chk->fetchColumn() > 0) {
-                setFlash('warning', 'Tài khoản này đã có lịch sử đặt sân, không thể xóa để bảo toàn dữ liệu lịch sử!');
+            $summary = getUserBookingSummary($pdo, $id);
+            if ($summary['active_count'] > 0 && !$allowActive) {
+                setFlash('warning', "Khách hàng hiện còn {$summary['active_count']} đơn đặt sân đang chờ xác nhận hoặc đang/sắp diễn ra. Vui lòng tích xác nhận kiểm tra đơn trong hộp thoại xóa.");
             } else {
-                try {
-                    $pdo->prepare("UPDATE yeu_cau_xoa_tai_khoan SET nguoi_dung_id = NULL WHERE nguoi_dung_id = ?")->execute([$id]);
-                    $pdo->prepare("DELETE FROM nguoi_dung WHERE id = ? AND vai_tro_id != 1")->execute([$id]);
-                    setFlash('success', 'Xóa tài khoản thành công!');
-                } catch (Exception $e) {
-                    setFlash('danger', 'Lỗi xóa tài khoản: ' . $e->getMessage());
+                $res = executeAccountDeletionOrAnonymization($pdo, $targetUserRow, [
+                    'initiated_by'      => 'admin',
+                    'admin_id'          => (int)$currentUser['id'],
+                    'confirm_phone'     => $confirmPhone,
+                    'ly_do'             => $lyDo,
+                    'ghi_chu'           => 'Admin xóa khách hàng ' . ($targetUserRow['ho_ten'] ?? '') . ' (' . $confirmPhone . ')',
+                    'allow_with_active' => true,
+                    'hinh_thuc'         => 'Admin xóa trực tiếp'
+                ]);
+
+                if (!empty($res['success'])) {
+                    $customerLabel = e($targetUserRow['ho_ten']) . ' (' . e($confirmPhone) . ')';
+                    if ($res['mode'] === 'ANONYMIZED') {
+                        setFlash('success', "Đã xóa khách hàng {$customerLabel} thành công! Tài khoản đã bị vô hiệu hóa & ẩn danh thông tin cá nhân; {$res['total_bookings']} đơn đặt sân và dữ liệu đối soát liên quan vẫn được bảo toàn.");
+                    } else {
+                        setFlash('success', "Đã xóa khách hàng {$customerLabel} khỏi hệ thống thành công!");
+                    }
+                } else {
+                    setFlash('danger', $res['message'] ?? 'Không thể xóa tài khoản khách hàng!');
                 }
             }
         }
     }
 
-    header('Location: ' . BASE_URL . '/admin/nguoi-dung.php');
+    // Giữ lại bộ lọc khi redirect sau POST (nếu có)
+    $redirectQuery = [];
+    if (!empty($_GET['kw'])) $redirectQuery['kw'] = $_GET['kw'];
+    if (!empty($_GET['role_id'])) $redirectQuery['role_id'] = $_GET['role_id'];
+    if (!empty($_GET['view'])) $redirectQuery['view'] = $_GET['view'];
+    $qs = !empty($redirectQuery) ? '?' . http_build_query($redirectQuery) : '';
+    header('Location: ' . BASE_URL . '/admin/nguoi-dung.php' . $qs);
     exit;
 }
 
-// Lấy danh sách người dùng
-$users = $pdo->query("
+// Bộ lọc & tìm kiếm khách hàng (theo tên, SĐT, email hoặc mã ID)
+$kw         = sanitize($_GET['kw'] ?? '');
+$roleFilter = (int)($_GET['role_id'] ?? 0);
+$viewMode   = sanitize($_GET['view'] ?? 'active'); // 'active' | 'deleted'
+if (!in_array($viewMode, ['active', 'deleted'], true)) {
+    $viewMode = 'active';
+}
+
+// Thống kê số lượng tài khoản & khách hàng chính xác
+$statTotalActive = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai != 'Đã xóa'")->fetchColumn();
+$statCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id = 3 AND trang_thai != 'Đã xóa'")->fetchColumn();
+$statStaffAdmin  = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id IN (1, 2) AND trang_thai != 'Đã xóa'")->fetchColumn();
+$statDeleted     = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai = 'Đã xóa'")->fetchColumn();
+
+$conditions = [];
+$params     = [];
+
+if ($viewMode === 'deleted') {
+    $conditions[] = "u.trang_thai = 'Đã xóa'";
+} else {
+    $conditions[] = "(u.trang_thai IS NULL OR u.trang_thai != 'Đã xóa')";
+}
+
+if ($roleFilter > 0) {
+    $conditions[] = "u.vai_tro_id = :role_id";
+    $params[':role_id'] = $roleFilter;
+}
+
+if ($kw !== '') {
+    $cleanIdKw = ltrim($kw, '#');
+    $kwId = ctype_digit($cleanIdKw) ? (int)$cleanIdKw : 0;
+    if ($kwId > 0) {
+        $conditions[] = "(u.ho_ten LIKE :kw OR u.so_dien_thoai LIKE :kw OR u.email LIKE :kw OR u.id = :kw_id)";
+        $params[':kw']    = '%' . $kw . '%';
+        $params[':kw_id'] = $kwId;
+    } else {
+        $conditions[] = "(u.ho_ten LIKE :kw OR u.so_dien_thoai LIKE :kw OR u.email LIKE :kw)";
+        $params[':kw'] = '%' . $kw . '%';
+    }
+}
+
+$whereSql = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
+
+// Lấy danh sách người dùng kèm tổng đơn đặt sân
+$listSql = "
     SELECT u.*, r.ten_vai_tro, COUNT(d.id) as total_bookings
     FROM nguoi_dung u
     LEFT JOIN vai_tro r ON u.vai_tro_id = r.id
     LEFT JOIN dat_san d ON u.id = d.nguoi_dung_id
+    {$whereSql}
     GROUP BY u.id
     ORDER BY u.id ASC
-")->fetchAll();
+";
+$listStmt = $pdo->prepare($listSql);
+$listStmt->execute($params);
+$users = $listStmt->fetchAll();
+
+// Bổ sung số đơn đang hoạt động cho các tài khoản đang hiển thị
+foreach ($users as &$usr) {
+    $usr['active_bookings'] = 0;
+    if (($usr['trang_thai'] ?? 'Hoạt động') !== 'Đã xóa' && (int)$usr['total_bookings'] > 0) {
+        $sum = getUserBookingSummary($pdo, (int)$usr['id']);
+        $usr['active_bookings'] = $sum['active_count'];
+    }
+}
+unset($usr);
 
 $roles = $pdo->query("SELECT * FROM vai_tro ORDER BY id ASC")->fetchAll();
 
@@ -139,12 +233,12 @@ require_once __DIR__ . '/header.php';
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
     <div>
-        <h3 class="fw-bold text-navy mb-1">Quản Lý Người Dùng & Phân Quyền</h3>
-        <p class="text-muted mb-0">Quản lý tài khoản quản trị viên, nhân viên và khách hàng</p>
+        <h3 class="fw-bold text-navy mb-1">Quản Lý Khách Hàng & Người Dùng</h3>
+        <p class="text-muted mb-0">Tìm kiếm, phân quyền và quản lý xóa tài khoản khách hàng an toàn trên hệ thống</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="<?php echo BASE_URL; ?>/admin/yeu-cau-xoa.php" class="btn btn-outline-danger">
-            <i class="bi bi-person-x me-1"></i> Yêu cầu xóa tài khoản
+            <i class="bi bi-journal-x me-1"></i> Nhật ký & Yêu cầu xóa
             <?php if (!empty($pendingDeleteCount)): ?>
                 <span class="badge bg-danger ms-1"><?php echo (int)$pendingDeleteCount; ?></span>
             <?php endif; ?>
@@ -155,9 +249,104 @@ require_once __DIR__ . '/header.php';
     </div>
 </div>
 
+<!-- THỐNG KÊ NHANH -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-3 col-sm-6">
+        <div class="stat-card">
+            <div class="stat-icon blue"><i class="bi bi-people-fill"></i></div>
+            <div>
+                <div class="stat-value"><?php echo $statTotalActive; ?></div>
+                <div class="stat-label">Tài khoản đang hoạt động</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-sm-6">
+        <div class="stat-card">
+            <div class="stat-icon green"><i class="bi bi-person-check-fill"></i></div>
+            <div>
+                <div class="stat-value text-success"><?php echo $statCustomers; ?></div>
+                <div class="stat-label">Khách hàng hoạt động</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-sm-6">
+        <div class="stat-card">
+            <div class="stat-icon purple"><i class="bi bi-shield-lock-fill"></i></div>
+            <div>
+                <div class="stat-value text-primary"><?php echo $statStaffAdmin; ?></div>
+                <div class="stat-label">Quản trị & Nhân viên</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-3 col-sm-6">
+        <div class="stat-card">
+            <div class="stat-icon orange"><i class="bi bi-person-dash-fill"></i></div>
+            <div>
+                <div class="stat-value text-secondary"><?php echo $statDeleted; ?></div>
+                <div class="stat-label">Đã ẩn danh (lưu đối soát)</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- BỘ LỌC & TÌM KIẾM KHÁCH HÀNG -->
+<div class="admin-card mb-4">
+    <div class="admin-card-body">
+        <form method="GET" class="row g-3 align-items-end">
+            <div class="col-md-5">
+                <label for="searchKw" class="form-label small fw-semibold">Tìm kiếm khách hàng</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-light"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text" name="kw" id="searchKw" value="<?php echo e($kw); ?>" class="form-control"
+                           placeholder="Nhập tên, số điện thoại (vd: 0912345678), email hoặc mã KH...">
+                </div>
+            </div>
+            <div class="col-md-3">
+                <label for="roleFilter" class="form-label small fw-semibold">Vai trò</label>
+                <select name="role_id" id="roleFilter" class="form-select form-select-sm">
+                    <option value="0">-- Tất cả vai trò --</option>
+                    <?php foreach ($roles as $r): ?>
+                        <option value="<?php echo (int)$r['id']; ?>" <?php echo $roleFilter === (int)$r['id'] ? 'selected' : ''; ?>>
+                            <?php echo e($r['ten_vai_tro']); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label for="viewMode" class="form-label small fw-semibold">Danh sách hiển thị</label>
+                <select name="view" id="viewMode" class="form-select form-select-sm">
+                    <option value="active" <?php echo $viewMode === 'active' ? 'selected' : ''; ?>>Đang hoạt động</option>
+                    <option value="deleted" <?php echo $viewMode === 'deleted' ? 'selected' : ''; ?>>Đã xóa / Vô hiệu hóa</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm w-100">
+                    <i class="bi bi-filter me-1"></i> Lọc
+                </button>
+                <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php" class="btn btn-outline-secondary btn-sm" title="Đặt lại bộ lọc">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="admin-card">
-    <div class="admin-card-header">
-        <span>Danh sách người dùng (Tổng: <?php echo count($users); ?> tài khoản)</span>
+    <div class="admin-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>
+            <?php echo $viewMode === 'deleted' ? 'Tài khoản đã xóa / vô hiệu hóa' : 'Danh sách khách hàng & người dùng đang hoạt động'; ?>
+            (Hiển thị: <?php echo count($users); ?> tài khoản)
+        </span>
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php?view=active<?php echo $roleFilter ? '&role_id=' . $roleFilter : ''; ?>"
+               class="btn <?php echo $viewMode === 'active' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
+                Đang hoạt động (<?php echo $statTotalActive; ?>)
+            </a>
+            <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php?view=deleted"
+               class="btn <?php echo $viewMode === 'deleted' ? 'btn-secondary' : 'btn-outline-secondary'; ?>">
+                Đã ẩn danh (<?php echo $statDeleted; ?>)
+            </a>
+        </div>
     </div>
     <div class="table-responsive">
         <table class="table table-custom align-middle">
@@ -169,17 +358,26 @@ require_once __DIR__ . '/header.php';
                     <th>Email</th>
                     <th>Vai trò</th>
                     <th>Trạng thái</th>
-                    <th>Số đơn đã đặt</th>
+                    <th>Đơn đặt sân</th>
                     <th>Ngày tham gia</th>
                     <th class="text-end">Thao tác</th>
                 </tr>
             </thead>
             <tbody>
+                <?php if (empty($users)): ?>
+                    <tr>
+                        <td colspan="9" class="text-center py-4 text-muted">
+                            <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+                            Không tìm thấy tài khoản nào phù hợp với bộ lọc hiện tại.
+                        </td>
+                    </tr>
+                <?php else: ?>
                 <?php foreach ($users as $u): ?>
                     <?php
                         $uStatus = $u['trang_thai'] ?? 'Hoạt động';
                         $isDeletedUser = ($uStatus === 'Đã xóa');
                         $isTargetAdmin = ((int)$u['vai_tro_id'] === 1);
+                        $isCustomer = ((int)$u['vai_tro_id'] === 3);
                     ?>
                     <tr class="<?php echo $isDeletedUser ? 'opacity-75' : ''; ?>">
                         <td><strong>#<?php echo (int)$u['id']; ?></strong></td>
@@ -193,7 +391,7 @@ require_once __DIR__ . '/header.php';
                             <?php if ($isDeletedUser || isAnonymizedPhone($u['so_dien_thoai'])): ?>
                                 <span class="text-muted fst-italic small">Đã ẩn danh</span>
                             <?php else: ?>
-                                <?php echo e($u['so_dien_thoai']); ?>
+                                <span class="fw-semibold"><?php echo e($u['so_dien_thoai']); ?></span>
                             <?php endif; ?>
                         </td>
                         <td><?php echo e($u['email'] ?? '—'); ?></td>
@@ -209,44 +407,128 @@ require_once __DIR__ . '/header.php';
                         <td>
                             <?php if ($uStatus === 'Đã xóa'): ?>
                                 <span class="badge bg-secondary">Đã xóa (Ẩn danh)</span>
+                                <?php if (!empty($u['deleted_at'])): ?>
+                                    <small class="text-muted d-block"><?php echo formatDateTime($u['deleted_at']); ?></small>
+                                <?php endif; ?>
                             <?php elseif ($uStatus === 'Chờ xóa'): ?>
                                 <span class="badge bg-warning text-dark">Chờ duyệt xóa</span>
                             <?php else: ?>
                                 <span class="badge bg-success-subtle text-success border border-success-subtle">Hoạt động</span>
                             <?php endif; ?>
                         </td>
-                        <td><span class="badge bg-light text-dark border"><?php echo (int)$u['total_bookings']; ?> đơn</span></td>
-                        <td><small class="text-muted"><?php echo formatDate($u['created_at']); ?></small></td>
-                        <td class="text-end">
+                        <td>
                             <?php if ($isDeletedUser): ?>
-                                <span class="text-muted small fst-italic">Đã đóng</span>
+                                <span class="badge bg-light text-dark border" title="Dữ liệu đơn đặt sân được bảo toàn">
+                                    <?php echo (int)$u['total_bookings']; ?> đơn
+                                </span>
+                            <?php else: ?>
+                                <a href="<?php echo BASE_URL; ?>/admin/don-dat-san.php?kw=<?php echo urlencode((string)($u['so_dien_thoai'] ?? '')); ?>"
+                                   class="badge bg-light text-dark border text-decoration-none" title="Xem đơn đặt sân">
+                                    <?php echo (int)$u['total_bookings']; ?> đơn
+                                </a>
+                            <?php endif; ?>
+                            <?php if (!$isDeletedUser && (int)$u['active_bookings'] > 0): ?>
+                                <small class="text-warning d-block fw-semibold"><?php echo (int)$u['active_bookings']; ?> đơn đang mở</small>
+                            <?php endif; ?>
+                        </td>
+                        <td><small class="text-muted"><?php echo formatDate($u['created_at']); ?></small></td>
+                        <td class="text-end text-nowrap">
+                            <?php if ($isDeletedUser): ?>
+                                <span class="text-muted small fst-italic">Đã vô hiệu hóa</span>
                             <?php else: ?>
                                 <!-- Nút sửa vai trò -->
                                 <button type="button" class="btn btn-sm btn-outline-primary me-1" 
                                         data-bs-toggle="modal" 
-                                        data-bs-target="#editRoleModal<?php echo $u['id']; ?>" title="Đổi vai trò">
+                                        data-bs-target="#editRoleModal<?php echo (int)$u['id']; ?>" title="Đổi vai trò">
                                     <i class="bi bi-person-gear"></i>
                                 </button>
                                 <!-- Nút reset pass -->
                                 <button type="button" class="btn btn-sm btn-outline-warning me-1" 
                                         data-bs-toggle="modal" 
-                                        data-bs-target="#resetPassModal<?php echo $u['id']; ?>" title="Đổi mật khẩu">
+                                        data-bs-target="#resetPassModal<?php echo (int)$u['id']; ?>" title="Đổi mật khẩu">
                                     <i class="bi bi-key"></i>
                                 </button>
-                                <!-- Nút xóa (không cho phép xóa chính mình hoặc Admin) -->
+                                <!-- Nút Xóa khách hàng (không cho phép xóa chính mình hoặc Admin) -->
                                 <?php if ((int)$u['id'] !== (int)$currentUser['id'] && !$isTargetAdmin): ?>
-                                    <form method="POST" class="d-inline" onsubmit="return confirm('Bạn có chắc chắn muốn xóa tài khoản này?');">
-                                        <?php echo getCsrfField(); ?>
-                                        <input type="hidden" name="action" value="delete">
-                                        <input type="hidden" name="id" value="<?php echo (int)$u['id']; ?>">
-                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Xóa tài khoản">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
+                                    <button type="button" class="btn btn-sm btn-danger"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#deleteCustomerModal<?php echo (int)$u['id']; ?>"
+                                            title="<?php echo $isCustomer ? 'Xóa khách hàng' : 'Xóa tài khoản'; ?>">
+                                        <i class="bi bi-trash-fill me-1"></i><?php echo $isCustomer ? 'Xóa khách hàng' : 'Xóa'; ?>
+                                    </button>
                                 <?php endif; ?>
                             <?php endif; ?>
                         </td>
                     </tr>
+
+                    <?php if (!$isDeletedUser && (int)$u['id'] !== (int)$currentUser['id'] && !$isTargetAdmin): ?>
+                    <!-- MODAL XÁC NHẬN XÓA KHÁCH HÀNG -->
+                    <div class="modal fade" id="deleteCustomerModal<?php echo (int)$u['id']; ?>" tabindex="-1" aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content border-0 shadow rounded-4 overflow-hidden">
+                                <form method="POST" class="admin-delete-customer-form">
+                                    <?php echo getCsrfField(); ?>
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="id" value="<?php echo (int)$u['id']; ?>">
+                                    <input type="hidden" name="confirm_phone" value="<?php echo e($u['so_dien_thoai']); ?>">
+
+                                    <div class="modal-header bg-danger text-white">
+                                        <h5 class="modal-title fw-bold">
+                                            <i class="bi bi-exclamation-triangle-fill me-2"></i> Xác Nhận Xóa Khách Hàng
+                                        </h5>
+                                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                                    </div>
+
+                                    <div class="modal-body p-4 text-start">
+                                        <div class="alert alert-danger border-0 bg-danger-subtle text-danger-emphasis small mb-3">
+                                            Bạn có chắc chắn muốn xóa khách hàng <strong><?php echo e($u['ho_ten']); ?> – <?php echo e($u['so_dien_thoai']); ?></strong> không? Thao tác này sẽ ảnh hưởng đến dữ liệu tài khoản và lịch sử đặt sân liên quan.
+                                        </div>
+
+                                        <div class="p-3 bg-light rounded-3 border small mb-3">
+                                            <div class="mb-1"><strong>ID tài khoản đối chiếu:</strong> <code>#<?php echo (int)$u['id']; ?></code></div>
+                                            <div class="mb-1"><strong>Số điện thoại:</strong> <code><?php echo e($u['so_dien_thoai']); ?></code></div>
+                                            <div><strong>Lịch sử đặt sân:</strong> <?php echo (int)$u['total_bookings']; ?> đơn</div>
+                                        </div>
+
+                                        <?php if ((int)$u['active_bookings'] > 0): ?>
+                                            <div class="alert alert-warning small mb-3">
+                                                <strong>Cảnh báo:</strong> Khách hàng này đang có <strong><?php echo (int)$u['active_bookings']; ?></strong> đơn đặt sân ở trạng thái <em>Chờ xác nhận</em> hoặc <em>sắp/đang diễn ra</em>.
+                                                <div class="form-check mt-2">
+                                                    <input class="form-check-input" type="checkbox" name="confirm_active_override" value="1" id="chkOverride<?php echo (int)$u['id']; ?>" required>
+                                                    <label class="form-check-label fw-semibold" for="chkOverride<?php echo (int)$u['id']; ?>">
+                                                        Tôi đã kiểm tra các đơn liên quan và xác nhận ẩn danh/vô hiệu hóa tài khoản này.
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        <?php elseif ((int)$u['total_bookings'] > 0): ?>
+                                            <div class="alert alert-info border-0 small mb-3">
+                                                <i class="bi bi-shield-check me-1"></i>
+                                                Khách hàng có <strong><?php echo (int)$u['total_bookings']; ?></strong> đơn lịch sử (đã hủy/hoàn thành). Hệ thống sẽ <strong>xóa mềm &amp; ẩn danh hóa thông tin cá nhân</strong>, vô hiệu hóa đăng nhập và giữ nguyên toàn bộ đơn hàng để phục vụ đối soát.
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="alert alert-secondary border-0 small mb-3">
+                                                <i class="bi bi-info-circle me-1"></i>
+                                                Khách hàng chưa phát sinh đơn đặt sân nào. Tài khoản sẽ được xóa khỏi danh sách khách hàng.
+                                            </div>
+                                        <?php endif; ?>
+
+                                        <div class="mb-1">
+                                            <label class="form-label small fw-semibold">Ghi chú / Lý do xóa <span class="text-muted fw-normal">(tùy chọn)</span></label>
+                                            <input type="text" name="ly_do" class="form-control form-control-sm" maxlength="300" placeholder="Ví dụ: Khách hàng yêu cầu đóng tài khoản...">
+                                        </div>
+                                    </div>
+
+                                    <div class="modal-footer bg-light border-0">
+                                        <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">Hủy</button>
+                                        <button type="submit" class="btn btn-danger btn-sm px-3 fw-semibold btn-confirm-delete">
+                                            <i class="bi bi-trash-fill me-1"></i> Xác nhận xóa
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
 
                     <!-- MODAL SỬA VAI TRÒ -->
                     <div class="modal fade" id="editRoleModal<?php echo $u['id']; ?>" tabindex="-1" aria-hidden="true">
@@ -308,6 +590,7 @@ require_once __DIR__ . '/header.php';
                         </div>
                     </div>
                 <?php endforeach; ?>
+                <?php endif; ?>
             </tbody>
         </table>
     </div>
@@ -364,6 +647,23 @@ require_once __DIR__ . '/header.php';
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.admin-delete-customer-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            const submitBtn = form.querySelector('.btn-confirm-delete');
+            if (submitBtn) {
+                if (submitBtn.disabled) {
+                    return false;
+                }
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Đang xử lý...';
+            }
+        });
+    });
+});
+</script>
 
 <?php require_once __DIR__ . '/footer.php'; ?>
 

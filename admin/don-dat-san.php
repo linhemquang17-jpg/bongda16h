@@ -234,7 +234,16 @@ require_once __DIR__ . '/header.php';
                                 <small class="text-muted d-block"><?php echo formatDate($b['created_at']); ?></small>
                             </td>
                             <td>
-                                <div class="fw-semibold"><?php echo e($b['ten_khach'] ?? 'Khách hàng đã xóa'); ?></div>
+                                <div class="fw-semibold">
+                                    <?php if (isAdmin() && !empty($b['sdt_khach']) && !isAnonymizedPhone($b['sdt_khach'])): ?>
+                                        <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php?kw=<?php echo urlencode($b['sdt_khach']); ?>"
+                                           class="text-decoration-none text-navy" title="Mở quản lý khách hàng này">
+                                            <?php echo e($b['ten_khach']); ?> <i class="bi bi-person-lines-fill small text-primary ms-1"></i>
+                                        </a>
+                                    <?php else: ?>
+                                        <?php echo e($b['ten_khach'] ?? 'Khách hàng đã xóa'); ?>
+                                    <?php endif; ?>
+                                </div>
                                 <small class="text-muted"><i class="bi bi-telephone me-1"></i><?php echo isAnonymizedPhone($b['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($b['sdt_khach'] ?? '—'); ?></small>
                             </td>
                             <td>

@@ -44,7 +44,7 @@ function ensureAccountDeletionSchema(PDO $pdo) {
                   `ly_do` TEXT DEFAULT NULL,
                   `so_don_dat_san` INT(11) NOT NULL DEFAULT 0,
                   `so_don_hoat_dong` INT(11) NOT NULL DEFAULT 0,
-                  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt') NOT NULL DEFAULT 'Tự xóa ngay',
+                  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt', 'Admin xóa trực tiếp') NOT NULL DEFAULT 'Tự xóa ngay',
                   `trang_thai` ENUM('Chờ duyệt', 'Đã hoàn thành', 'Đã từ chối') NOT NULL DEFAULT 'Chờ duyệt',
                   `ghi_chu_xu_ly` TEXT DEFAULT NULL,
                   `nguoi_xu_ly_id` INT(11) DEFAULT NULL,
@@ -66,6 +66,17 @@ function ensureAccountDeletionSchema(PDO $pdo) {
                     $createSql
                 );
                 $pdo->exec($fallbackSql);
+            }
+        } else {
+            // Đảm bảo ENUM hinh_thuc hỗ trợ 'Admin xóa trực tiếp' nếu bảng đã được tạo từ phiên bản trước
+            try {
+                $colStmt = $pdo->query("SHOW COLUMNS FROM `yeu_cau_xoa_tai_khoan` LIKE 'hinh_thuc'");
+                $colInfo = $colStmt->fetch();
+                if ($colInfo && isset($colInfo['Type']) && strpos($colInfo['Type'], 'Admin xóa trực tiếp') === false) {
+                    $pdo->exec("ALTER TABLE `yeu_cau_xoa_tai_khoan` MODIFY COLUMN `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt', 'Admin xóa trực tiếp') NOT NULL DEFAULT 'Tự xóa ngay'");
+                }
+            } catch (Throwable $enumErr) {
+                error_log('Account deletion hinh_thuc upgrade notice: ' . $enumErr->getMessage());
             }
         }
     } catch (Throwable $e) {
@@ -130,6 +141,7 @@ function executeAccountDeletionOrAnonymization(PDO $pdo, array $targetUser, arra
     $userStatus   = $targetUser['trang_thai'] ?? 'Hoạt động';
 
     $initiatedBy     = $options['initiated_by'] ?? 'customer'; // 'customer' | 'admin'
+    $confirmPhone    = trim((string)($options['confirm_phone'] ?? ''));
     $lyDo            = mb_substr(trim((string)($options['ly_do'] ?? '')), 0, 500, 'UTF-8');
     $adminId         = isset($options['admin_id']) ? (int)$options['admin_id'] : null;
     $requestId       = isset($options['request_id']) ? (int)$options['request_id'] : null;
@@ -157,6 +169,11 @@ function executeAccountDeletionOrAnonymization(PDO $pdo, array $targetUser, arra
         return ['success' => false, 'code' => 'ALREADY_DELETED', 'message' => 'Tài khoản này đã được xóa hoặc vô hiệu hóa trước đó!'];
     }
 
+    // Đối chiếu chính xác số điện thoại nếu có truyền để chống xóa nhầm người dùng
+    if ($confirmPhone !== '' && ($targetUser['so_dien_thoai'] ?? '') !== $confirmPhone) {
+        return ['success' => false, 'code' => 'PHONE_MISMATCH', 'message' => 'Thông tin số điện thoại đối chiếu không khớp với tài khoản #' . $targetUserId . '. Đã hủy thao tác để tránh xóa nhầm!'];
+    }
+
     // Đảm bảo schema đã đồng bộ trước khi mở Transaction (tránh DDL implicit commit)
     ensureAccountDeletionSchema($pdo);
 
@@ -167,6 +184,34 @@ function executeAccountDeletionOrAnonymization(PDO $pdo, array $targetUser, arra
     }
 
     try {
+        // Khóa dòng bản ghi trong transaction (trên MySQL) để chặn submit lặp song song
+        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $lockSql = $driver === 'mysql'
+            ? "SELECT * FROM nguoi_dung WHERE id = ? LIMIT 1 FOR UPDATE"
+            : "SELECT * FROM nguoi_dung WHERE id = ? LIMIT 1";
+        $lockStmt = $pdo->prepare($lockSql);
+        $lockStmt->execute([$targetUserId]);
+        $lockedUser = $lockStmt->fetch();
+
+        if (!$lockedUser || ($lockedUser['trang_thai'] ?? 'Hoạt động') === 'Đã xóa') {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'code' => 'ALREADY_DELETED', 'message' => 'Tài khoản không tồn tại hoặc đã được xóa trước đó!'];
+        }
+        if ((int)($lockedUser['vai_tro_id'] ?? 0) === 1) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'code' => 'ADMIN_PROTECTED', 'message' => 'Không được phép xóa tài khoản Quản trị viên hệ thống!'];
+        }
+        if ($confirmPhone !== '' && ($lockedUser['so_dien_thoai'] ?? '') !== $confirmPhone) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['success' => false, 'code' => 'PHONE_MISMATCH', 'message' => 'Số điện thoại đối chiếu không khớp!'];
+        }
+
         $summary = getUserBookingSummary($pdo, $targetUserId, $today, $nowTime);
         $totalBookings = $summary['total_bookings'];
         $activeCount   = $summary['active_count'];
@@ -262,7 +307,7 @@ function executeAccountDeletionOrAnonymization(PDO $pdo, array $targetUser, arra
             // Bỏ qua an toàn nếu bảng tim_doi_bong chưa tồn tại
         }
 
-        $hinhThuc = $initiatedBy === 'admin' ? 'Chờ Admin duyệt' : 'Tự xóa ngay';
+        $hinhThuc = $options['hinh_thuc'] ?? ($initiatedBy === 'admin' ? ($requestId ? 'Chờ Admin duyệt' : 'Admin xóa trực tiếp') : 'Tự xóa ngay');
 
         if ($totalBookings > 0) {
             // 4A. CÓ LỊCH SỬ ĐẶT SÂN / GIAO DỊCH -> ẨN DANH HÓA TÀI KHOẢN, GIỮ NGUYÊN ĐƠN ĐẶT SÂN & THANH TOÁN

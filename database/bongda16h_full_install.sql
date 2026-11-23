@@ -383,7 +383,7 @@ CREATE TABLE IF NOT EXISTS `yeu_cau_xoa_tai_khoan` (
   `ly_do` TEXT DEFAULT NULL,
   `so_don_dat_san` INT(11) NOT NULL DEFAULT 0,
   `so_don_hoat_dong` INT(11) NOT NULL DEFAULT 0,
-  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt') NOT NULL DEFAULT 'Tự xóa ngay',
+  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt', 'Admin xóa trực tiếp') NOT NULL DEFAULT 'Tự xóa ngay',
   `trang_thai` ENUM('Chờ duyệt', 'Đã hoàn thành', 'Đã từ chối') NOT NULL DEFAULT 'Chờ duyệt',
   `ghi_chu_xu_ly` TEXT DEFAULT NULL,
   `nguoi_xu_ly_id` INT(11) DEFAULT NULL,

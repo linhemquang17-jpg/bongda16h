@@ -313,6 +313,14 @@ require_once __DIR__ . '/header.php';
                 </div>
                 <div class="mb-2"><strong>Email:</strong> <?php echo e($booking['email_khach'] ?? 'Chưa có / Đã ẩn'); ?></div>
                 <div class="mb-0"><strong>Trạng thái đơn:</strong> <?php echo renderBookingStatusBadge($booking['trang_thai_dat']); ?></div>
+                <?php if (isAdmin() && !empty($booking['sdt_khach']) && !isAnonymizedPhone($booking['sdt_khach'])): ?>
+                    <div class="mt-3 pt-3 border-top">
+                        <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php?kw=<?php echo urlencode($booking['sdt_khach']); ?>"
+                           class="btn btn-sm btn-outline-danger w-100">
+                            <i class="bi bi-person-gear me-1"></i> Quản lý / Xóa tài khoản khách này
+                        </a>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
 

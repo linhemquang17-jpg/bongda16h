@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS `yeu_cau_xoa_tai_khoan` (
   `ly_do` TEXT DEFAULT NULL COMMENT 'Lý do khách hàng cung cấp (tùy chọn)',
   `so_don_dat_san` INT(11) NOT NULL DEFAULT 0 COMMENT 'Tổng số đơn tại thời điểm yêu cầu',
   `so_don_hoat_dong` INT(11) NOT NULL DEFAULT 0 COMMENT 'Số đơn đang chờ xác nhận hoặc đang/sắp diễn ra',
-  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt') NOT NULL DEFAULT 'Tự xóa ngay',
+  `hinh_thuc` ENUM('Tự xóa ngay', 'Chờ Admin duyệt', 'Admin xóa trực tiếp') NOT NULL DEFAULT 'Tự xóa ngay',
   `trang_thai` ENUM('Chờ duyệt', 'Đã hoàn thành', 'Đã từ chối') NOT NULL DEFAULT 'Chờ duyệt',
   `ghi_chu_xu_ly` TEXT DEFAULT NULL COMMENT 'Ghi chú xử lý từ hệ thống hoặc Admin',
   `nguoi_xu_ly_id` INT(11) DEFAULT NULL COMMENT 'ID Admin xử lý nếu qua duyệt thủ công',

@@ -11,6 +11,7 @@ require_once __DIR__ . '/../includes/account_deletion.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
+ensureAccountDeletionSchema($pdo);
 
 // Khởi tạo các giá trị mặc định an toàn chống lỗi HTTP 500
 $totalPitches      = 0;
@@ -30,7 +31,7 @@ $dbWarnings        = [];
 try {
     $totalPitches   = (int)$pdo->query("SELECT COUNT(*) FROM san_bong")->fetchColumn();
     $totalComplexes = (int)$pdo->query("SELECT COUNT(*) FROM cum_san")->fetchColumn();
-    $totalUsers     = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung")->fetchColumn();
+    $totalUsers     = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai != 'Đã xóa'")->fetchColumn();
     $totalBookings  = (int)$pdo->query("SELECT COUNT(*) FROM dat_san")->fetchColumn();
 } catch (Throwable $e) {
     $dbWarnings[] = "Lỗi thống kê số lượng: " . $e->getMessage();
