@@ -250,26 +250,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Lấy danh sách sân bóng kèm cụm sân, loại sân và ảnh đại diện
-$pitches = $pdo->query("
-    SELECT s.*, c.ten_cum_san, 
-           COALESCE(NULLIF(s.dia_chi, ''), c.dia_chi) AS dia_chi_hien_thi,
-           COALESCE(NULLIF(s.link_google_map, ''), c.link_google_map) AS map_hien_thi,
-           l.ten_loai 
-    FROM san_bong s
-    JOIN cum_san c ON s.cum_san_id = c.id
-    JOIN loai_san l ON s.loai_san_id = l.id
-    ORDER BY s.id ASC
-")->fetchAll();
+// Lấy danh sách sân bóng kèm cụm sân, loại sân và ảnh đại diện (an toàn chống lỗi HTTP 500)
+$pitches = [];
+$cumSanList = [];
+$loaiSanList = [];
+$ownerCandidates = [];
+try {
+    $pitches = $pdo->query("
+        SELECT s.*, c.ten_cum_san, 
+               COALESCE(NULLIF(s.dia_chi, ''), c.dia_chi) AS dia_chi_hien_thi,
+               COALESCE(NULLIF(s.link_google_map, ''), c.link_google_map) AS map_hien_thi,
+               l.ten_loai 
+        FROM san_bong s
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
+        LEFT JOIN loai_san l ON s.loai_san_id = l.id
+        ORDER BY s.id ASC
+    ")->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_SAN_BONG', $e->getMessage(), __FILE__, __LINE__);
+    }
+    try {
+        $pitches = $pdo->query("
+            SELECT s.*, c.ten_cum_san, c.dia_chi AS dia_chi_hien_thi, c.link_google_map AS map_hien_thi, l.ten_loai
+            FROM san_bong s
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            LEFT JOIN loai_san l ON s.loai_san_id = l.id
+            ORDER BY s.id ASC
+        ")->fetchAll();
+    } catch (Throwable $e2) {}
+}
 
-$cumSanList = $pdo->query("SELECT id, ten_cum_san, dia_chi, link_google_map FROM cum_san ORDER BY id ASC")->fetchAll();
-$loaiSanList = $pdo->query("SELECT id, ten_loai FROM loai_san ORDER BY id ASC")->fetchAll();
-$ownerCandidates = $pdo->query("
-    SELECT id, ho_ten, so_dien_thoai, vai_tro_id
-    FROM nguoi_dung
-    WHERE vai_tro_id IN (1, 2, 4) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')
-    ORDER BY (vai_tro_id = 4) DESC, ho_ten ASC
-")->fetchAll();
+try {
+    $cumSanList = $pdo->query("SELECT id, ten_cum_san, dia_chi, link_google_map FROM cum_san ORDER BY id ASC")->fetchAll();
+    $loaiSanList = $pdo->query("SELECT id, ten_loai FROM loai_san ORDER BY id ASC")->fetchAll();
+    $ownerCandidates = $pdo->query("
+        SELECT id, ho_ten, so_dien_thoai, vai_tro_id
+        FROM nguoi_dung
+        WHERE vai_tro_id IN (1, 2, 4) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')
+        ORDER BY (vai_tro_id = 4) DESC, ho_ten ASC
+    ")->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_SAN_BONG', $e->getMessage(), __FILE__, __LINE__);
+    }
+}
 
 require_once __DIR__ . '/header.php';
 ?>

@@ -15,9 +15,13 @@ if (!defined('WEBSITE_COMMISSION_RATE')) {
  * Tự động đồng bộ schema Database cho khu vực, chủ sân, doanh thu & hoa hồng 2%
  * Chạy an toàn 1 lần/request, không xóa dữ liệu cũ
  */
-function ensureRevenueCommissionSchema(PDO $pdo) {
+function ensureRevenueCommissionSchema(PDO $pdo, $force = false) {
     static $synced = false;
-    if ($synced) {
+    if ($synced && !$force) {
+        return;
+    }
+    if (!$force && !empty($_SESSION['_rev_schema_synced_v1'])) {
+        $synced = true;
         return;
     }
     $synced = true;
@@ -33,45 +37,51 @@ function ensureRevenueCommissionSchema(PDO $pdo) {
             $pdo->exec("INSERT IGNORE INTO `vai_tro` (`id`, `ten_vai_tro`) VALUES (4, 'Chủ sân')");
         } catch (Throwable $e) {}
 
-        // 2. Bổ sung khu_vuc, tinh_thanh, chu_san_id vào cum_san
+        // 2. Bổ sung khu_vuc, tinh_thanh, chu_san_id vào cum_san (không dùng AFTER dễ lỗi nếu thứ tự cột khác nhau)
         try {
             $cumCols = $pdo->query("SHOW COLUMNS FROM `cum_san`")->fetchAll(PDO::FETCH_COLUMN);
             if (!empty($cumCols)) {
                 if (!in_array('khu_vuc', $cumCols, true)) {
-                    $pdo->exec("ALTER TABLE `cum_san` ADD COLUMN `khu_vuc` VARCHAR(100) DEFAULT NULL AFTER `dia_chi`");
+                    $pdo->exec("ALTER TABLE `cum_san` ADD COLUMN `khu_vuc` VARCHAR(100) DEFAULT NULL");
                 }
                 if (!in_array('tinh_thanh', $cumCols, true)) {
-                    $pdo->exec("ALTER TABLE `cum_san` ADD COLUMN `tinh_thanh` VARCHAR(100) DEFAULT NULL AFTER `khu_vuc`");
+                    $pdo->exec("ALTER TABLE `cum_san` ADD COLUMN `tinh_thanh` VARCHAR(100) DEFAULT NULL");
                 }
                 if (!in_array('chu_san_id', $cumCols, true)) {
-                    $pdo->exec("ALTER TABLE `cum_san` ADD COLUMN `chu_san_id` INT(11) DEFAULT NULL AFTER `hinh_anh_dai_dien`");
+                    $pdo->exec("ALTER TABLE `cum_san` ADD COLUMN `chu_san_id` INT(11) DEFAULT NULL");
                 }
             }
         } catch (Throwable $e) {
-            error_log('cum_san schema sync notice: ' . $e->getMessage());
+            if (function_exists('bongdaLogError')) {
+                bongdaLogError('SQL_SCHEMA', 'cum_san schema sync notice: ' . $e->getMessage(), __FILE__, __LINE__);
+            }
         }
 
         // 3. Bổ sung chu_san_id vào san_bong
         try {
             $sanCols = $pdo->query("SHOW COLUMNS FROM `san_bong`")->fetchAll(PDO::FETCH_COLUMN);
             if (!empty($sanCols) && !in_array('chu_san_id', $sanCols, true)) {
-                $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `chu_san_id` INT(11) DEFAULT NULL AFTER `cum_san_id`");
+                $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `chu_san_id` INT(11) DEFAULT NULL");
             }
         } catch (Throwable $e) {
-            error_log('san_bong chu_san_id sync notice: ' . $e->getMessage());
+            if (function_exists('bongdaLogError')) {
+                bongdaLogError('SQL_SCHEMA', 'san_bong chu_san_id sync notice: ' . $e->getMessage(), __FILE__, __LINE__);
+            }
         }
 
         // 4. Bổ sung tien_thue_san vào dat_san
         try {
             $dsCols = $pdo->query("SHOW COLUMNS FROM `dat_san`")->fetchAll(PDO::FETCH_COLUMN);
             if (!empty($dsCols) && !in_array('tien_thue_san', $dsCols, true)) {
-                $pdo->exec("ALTER TABLE `dat_san` ADD COLUMN `tien_thue_san` DECIMAL(12,2) DEFAULT NULL AFTER `gio_ket_thuc`");
+                $pdo->exec("ALTER TABLE `dat_san` ADD COLUMN `tien_thue_san` DECIMAL(12,2) DEFAULT NULL");
             }
         } catch (Throwable $e) {
-            error_log('dat_san schema sync notice: ' . $e->getMessage());
+            if (function_exists('bongdaLogError')) {
+                bongdaLogError('SQL_SCHEMA', 'dat_san schema sync notice: ' . $e->getMessage(), __FILE__, __LINE__);
+            }
         }
 
-        // 5. Nâng cấp bảng thanh_toan cho hoa hồng 2% & hoàn tiền
+        // 5. Nâng cấp bảng thanh_toan cho hoa hồng 2% & hoàn tiền (thêm từng cột độc lập an toàn)
         try {
             $ttStmt = $pdo->query("SHOW COLUMNS FROM `thanh_toan`");
             $ttColInfo = [];
@@ -80,41 +90,38 @@ function ensureRevenueCommissionSchema(PDO $pdo) {
             }
             if (!empty($ttColInfo)) {
                 if (isset($ttColInfo['trang_thai_thanh_toan']['Type']) && strpos($ttColInfo['trang_thai_thanh_toan']['Type'], 'Đã hoàn tiền') === false) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` MODIFY COLUMN `trang_thai_thanh_toan` ENUM('Chưa thanh toán','Đã đặt cọc','Đã thanh toán đủ','Đã hoàn tiền') NOT NULL DEFAULT 'Chưa thanh toán'");
+                    try {
+                        $pdo->exec("ALTER TABLE `thanh_toan` MODIFY COLUMN `trang_thai_thanh_toan` ENUM('Chưa thanh toán','Đã đặt cọc','Đã thanh toán đủ','Đã hoàn tiền') NOT NULL DEFAULT 'Chưa thanh toán'");
+                    } catch (Throwable $e) {}
                 }
-                if (!isset($ttColInfo['tien_thue_san'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `tien_thue_san` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `so_tien`");
-                }
-                if (!isset($ttColInfo['ty_le_hoa_hong'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `ty_le_hoa_hong` DECIMAL(5,2) NOT NULL DEFAULT 2.00 AFTER `tien_thue_san`");
-                }
-                if (!isset($ttColInfo['so_tien_hoa_hong'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `so_tien_hoa_hong` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `ty_le_hoa_hong`");
-                }
-                if (!isset($ttColInfo['tien_chu_san_nhan'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `tien_chu_san_nhan` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `so_tien_hoa_hong`");
-                }
-                if (!isset($ttColInfo['hoa_hong_da_tinh'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `hoa_hong_da_tinh` TINYINT(1) NOT NULL DEFAULT 0 AFTER `tien_chu_san_nhan`");
-                }
-                if (!isset($ttColInfo['thoi_gian_tinh_hoa_hong'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `thoi_gian_tinh_hoa_hong` TIMESTAMP NULL DEFAULT NULL AFTER `hoa_hong_da_tinh`");
-                }
-                if (!isset($ttColInfo['trang_thai_hoan_tien'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `trang_thai_hoan_tien` ENUM('Không','Đã hoàn tiền') NOT NULL DEFAULT 'Không' AFTER `trang_thai_thanh_toan`");
-                }
-                if (!isset($ttColInfo['so_tien_hoan'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `so_tien_hoan` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `trang_thai_hoan_tien`");
-                }
-                if (!isset($ttColInfo['ngay_hoan_tien'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `ngay_hoan_tien` TIMESTAMP NULL DEFAULT NULL AFTER `so_tien_hoan`");
-                }
-                if (!isset($ttColInfo['ly_do_hoan_tien'])) {
-                    $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `ly_do_hoan_tien` VARCHAR(255) DEFAULT NULL AFTER `ngay_hoan_tien`");
+                $addCols = [
+                    'tien_thue_san'           => "DECIMAL(12,2) NOT NULL DEFAULT 0.00",
+                    'ty_le_hoa_hong'          => "DECIMAL(5,2) NOT NULL DEFAULT 2.00",
+                    'so_tien_hoa_hong'        => "DECIMAL(12,2) NOT NULL DEFAULT 0.00",
+                    'tien_chu_san_nhan'       => "DECIMAL(12,2) NOT NULL DEFAULT 0.00",
+                    'hoa_hong_da_tinh'        => "TINYINT(1) NOT NULL DEFAULT 0",
+                    'thoi_gian_tinh_hoa_hong' => "TIMESTAMP NULL DEFAULT NULL",
+                    'trang_thai_hoan_tien'    => "ENUM('Không','Đã hoàn tiền') NOT NULL DEFAULT 'Không'",
+                    'so_tien_hoan'            => "DECIMAL(12,2) NOT NULL DEFAULT 0.00",
+                    'ngay_hoan_tien'          => "TIMESTAMP NULL DEFAULT NULL",
+                    'ly_do_hoan_tien'         => "VARCHAR(255) DEFAULT NULL"
+                ];
+                foreach ($addCols as $colName => $colDef) {
+                    if (!isset($ttColInfo[$colName])) {
+                        try {
+                            $pdo->exec("ALTER TABLE `thanh_toan` ADD COLUMN `{$colName}` {$colDef}");
+                        } catch (Throwable $colErr) {
+                            if (function_exists('bongdaLogError')) {
+                                bongdaLogError('SQL_SCHEMA', "thanh_toan add {$colName}: " . $colErr->getMessage(), __FILE__, __LINE__);
+                            }
+                        }
+                    }
                 }
             }
         } catch (Throwable $e) {
-            error_log('thanh_toan schema sync notice: ' . $e->getMessage());
+            if (function_exists('bongdaLogError')) {
+                bongdaLogError('SQL_SCHEMA', 'thanh_toan schema sync notice: ' . $e->getMessage(), __FILE__, __LINE__);
+            }
         }
 
         // 6. Tạo bảng lich_su_giao_dich nếu chưa có
@@ -142,13 +149,21 @@ function ensureRevenueCommissionSchema(PDO $pdo) {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
         } catch (Throwable $e) {
-            error_log('lich_su_giao_dich sync notice: ' . $e->getMessage());
+            if (function_exists('bongdaLogError')) {
+                bongdaLogError('SQL_SCHEMA', 'lich_su_giao_dich sync notice: ' . $e->getMessage(), __FILE__, __LINE__);
+            }
         }
 
         // 7. Đồng bộ hoa hồng cho các đơn đã thanh toán từ trước (chỉ chạy cho đơn chưa tính hoa hồng)
         backfillExistingPaidCommissions($pdo);
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['_rev_schema_synced_v1'] = true;
+        }
     } catch (Throwable $e) {
-        error_log('Revenue/Commission schema sync error: ' . $e->getMessage());
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_SCHEMA', 'Revenue/Commission schema sync error: ' . $e->getMessage(), __FILE__, __LINE__);
+        }
     }
 }
 
@@ -219,7 +234,8 @@ function resolveBookingPitchFee(PDO $pdo, array $bookingRow) {
 function syncBookingPaymentAndCommission(PDO $pdo, $bookingId, array $options = []) {
     $bookingId   = (int)$bookingId;
     $actorId     = isset($options['actor_id']) ? (int)$options['actor_id'] : null;
-    $reason      = mb_substr(trim((string)($options['reason'] ?? '')), 0, 250, 'UTF-8');
+    $rawReason   = trim((string)($options['reason'] ?? ''));
+    $reason      = function_exists('safeSubstr') ? safeSubstr($rawReason, 0, 250) : substr($rawReason, 0, 250);
     $forceRefund = !empty($options['force_refund']);
     $nowStr      = $options['now'] ?? date('Y-m-d H:i:s');
 
@@ -237,21 +253,45 @@ function syncBookingPaymentAndCommission(PDO $pdo, $bookingId, array $options = 
         $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         $lockSuffix = ($driver === 'mysql') ? ' FOR UPDATE' : '';
 
-        // 1. Lấy thông tin đơn đặt sân + giá sân + chủ sân
-        $bStmt = $pdo->prepare("
-            SELECT d.*, s.gia_theo_gio, s.ten_san, COALESCE(s.chu_san_id, c.chu_san_id) AS owner_id
-            FROM dat_san d
-            LEFT JOIN san_bong s ON d.san_bong_id = s.id
-            LEFT JOIN cum_san c ON s.cum_san_id = c.id
-            WHERE d.id = ?
-            LIMIT 1
-        " . $lockSuffix);
+        // 1. Khóa dòng đơn đặt sân trực tiếp (tránh dùng FOR UPDATE kèm LEFT JOIN gây lỗi trên một số bản MySQL/MariaDB)
+        $bStmt = $pdo->prepare("SELECT * FROM dat_san WHERE id = ? LIMIT 1" . $lockSuffix);
         $bStmt->execute([$bookingId]);
         $booking = $bStmt->fetch();
 
         if (!$booking) {
             if ($startedTx && $pdo->inTransaction()) $pdo->rollBack();
             return ['success' => false, 'action' => 'NOT_FOUND', 'message' => 'Không tìm thấy đơn đặt sân.'];
+        }
+
+        // Lấy thêm thông tin giá sân & chủ sân (không cần FOR UPDATE)
+        $booking['gia_theo_gio'] = 0;
+        $booking['ten_san']      = '';
+        $booking['owner_id']     = null;
+        try {
+            $pInfoStmt = $pdo->prepare("
+                SELECT s.gia_theo_gio, s.ten_san, COALESCE(s.chu_san_id, c.chu_san_id) AS owner_id
+                FROM san_bong s
+                LEFT JOIN cum_san c ON s.cum_san_id = c.id
+                WHERE s.id = ?
+                LIMIT 1
+            ");
+            $pInfoStmt->execute([(int)$booking['san_bong_id']]);
+            $pInfo = $pInfoStmt->fetch();
+            if ($pInfo) {
+                $booking['gia_theo_gio'] = $pInfo['gia_theo_gio'] ?? 0;
+                $booking['ten_san']      = $pInfo['ten_san'] ?? '';
+                $booking['owner_id']     = $pInfo['owner_id'] ?? null;
+            }
+        } catch (Throwable $pInfoErr) {
+            try {
+                $pFallback = $pdo->prepare("SELECT gia_theo_gio, ten_san FROM san_bong WHERE id = ? LIMIT 1");
+                $pFallback->execute([(int)$booking['san_bong_id']]);
+                $pInfo = $pFallback->fetch();
+                if ($pInfo) {
+                    $booking['gia_theo_gio'] = $pInfo['gia_theo_gio'] ?? 0;
+                    $booking['ten_san']      = $pInfo['ten_san'] ?? '';
+                }
+            } catch (Throwable $e2) {}
         }
 
         // 2. Lấy hoặc tạo bản ghi thanh_toan cho đơn
@@ -574,20 +614,39 @@ function getRevenueKpiStats(PDO $pdo, $ownerId = null, $referenceDate = null) {
     ];
 
     // Lấy toàn bộ bản ghi thanh_toan hợp lệ thuộc phạm vi để tính chuẩn xác mọi mốc thời gian
-    $sql = "
-        SELECT t.so_tien, t.so_tien_hoa_hong, t.tien_chu_san_nhan, t.trang_thai_thanh_toan,
-               t.trang_thai_hoan_tien, t.so_tien_hoan, t.hoa_hong_da_tinh,
-               COALESCE(t.thoi_gian_tinh_hoa_hong, t.ngay_thanh_toan) AS tx_time,
-               d.trang_thai_dat, d.ngay_dat
-        FROM thanh_toan t
-        JOIN dat_san d ON t.dat_san_id = d.id
-        LEFT JOIN san_bong s ON d.san_bong_id = s.id
-        LEFT JOIN cum_san c ON s.cum_san_id = c.id
-        WHERE 1=1 {$ownerFilterSql}
-    ";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($baseParams);
-    $rows = $stmt->fetchAll();
+    $rows = [];
+    try {
+        $sql = "
+            SELECT t.so_tien, t.so_tien_hoa_hong, t.tien_chu_san_nhan, t.trang_thai_thanh_toan,
+                   t.trang_thai_hoan_tien, t.so_tien_hoan, t.hoa_hong_da_tinh,
+                   COALESCE(t.thoi_gian_tinh_hoa_hong, t.ngay_thanh_toan) AS tx_time,
+                   d.trang_thai_dat, d.ngay_dat
+            FROM thanh_toan t
+            JOIN dat_san d ON t.dat_san_id = d.id
+            LEFT JOIN san_bong s ON d.san_bong_id = s.id
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            WHERE 1=1 {$ownerFilterSql}
+        ";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($baseParams);
+        $rows = $stmt->fetchAll();
+    } catch (Throwable $e) {
+        // Fallback an toàn nếu bảng thanh_toan trên hosting chưa có đủ các cột hoa hồng mới
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_FALLBACK', 'getRevenueKpiStats fallback: ' . $e->getMessage(), __FILE__, __LINE__);
+        }
+        if ($ownerId === null) {
+            $fallbackSql = "
+                SELECT t.so_tien, 0 AS so_tien_hoa_hong, 0 AS tien_chu_san_nhan, t.trang_thai_thanh_toan,
+                       'Không' AS trang_thai_hoan_tien, 0 AS so_tien_hoan, 0 AS hoa_hong_da_tinh,
+                       t.ngay_thanh_toan AS tx_time,
+                       d.trang_thai_dat, d.ngay_dat
+                FROM thanh_toan t
+                JOIN dat_san d ON t.dat_san_id = d.id
+            ";
+            $rows = $pdo->query($fallbackSql)->fetchAll();
+        }
+    }
 
     foreach ($rows as $row) {
         $payStatus    = $row['trang_thai_thanh_toan'] ?? '';
@@ -736,22 +795,43 @@ function getRevenueChartSeries(PDO $pdo, $period = 'day', $ownerId = null, array
         $params[':owner_id2'] = (int)$ownerId;
     }
 
-    $sql = "
-        SELECT t.so_tien, t.so_tien_hoa_hong, t.tien_chu_san_nhan, t.hoa_hong_da_tinh,
-               COALESCE(t.thoi_gian_tinh_hoa_hong, t.ngay_thanh_toan) AS tx_time
-        FROM thanh_toan t
-        JOIN dat_san d ON t.dat_san_id = d.id
-        LEFT JOIN san_bong s ON d.san_bong_id = s.id
-        LEFT JOIN cum_san c ON s.cum_san_id = c.id
-        WHERE t.trang_thai_thanh_toan = 'Đã thanh toán đủ'
-          AND (t.trang_thai_hoan_tien IS NULL OR t.trang_thai_hoan_tien != 'Đã hoàn tiền')
-          AND d.trang_thai_dat != 'Đã hủy'
-          AND COALESCE(t.thoi_gian_tinh_hoa_hong, t.ngay_thanh_toan) BETWEEN :r_start AND :r_end
-          {$ownerSql}
-    ";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    $rows = $stmt->fetchAll();
+    $rows = [];
+    try {
+        $sql = "
+            SELECT t.so_tien, t.so_tien_hoa_hong, t.tien_chu_san_nhan, t.hoa_hong_da_tinh,
+                   COALESCE(t.thoi_gian_tinh_hoa_hong, t.ngay_thanh_toan) AS tx_time
+            FROM thanh_toan t
+            JOIN dat_san d ON t.dat_san_id = d.id
+            LEFT JOIN san_bong s ON d.san_bong_id = s.id
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            WHERE t.trang_thai_thanh_toan = 'Đã thanh toán đủ'
+              AND (t.trang_thai_hoan_tien IS NULL OR t.trang_thai_hoan_tien != 'Đã hoàn tiền')
+              AND d.trang_thai_dat != 'Đã hủy'
+              AND COALESCE(t.thoi_gian_tinh_hoa_hong, t.ngay_thanh_toan) BETWEEN :r_start AND :r_end
+              {$ownerSql}
+        ";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+    } catch (Throwable $e) {
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_FALLBACK', 'getRevenueChartSeries fallback: ' . $e->getMessage(), __FILE__, __LINE__);
+        }
+        if ($ownerId === null) {
+            $fbSql = "
+                SELECT t.so_tien, 0 AS so_tien_hoa_hong, 0 AS tien_chu_san_nhan, 0 AS hoa_hong_da_tinh,
+                       t.ngay_thanh_toan AS tx_time
+                FROM thanh_toan t
+                JOIN dat_san d ON t.dat_san_id = d.id
+                WHERE t.trang_thai_thanh_toan = 'Đã thanh toán đủ'
+                  AND d.trang_thai_dat != 'Đã hủy'
+                  AND t.ngay_thanh_toan BETWEEN :r_start AND :r_end
+            ";
+            $fbStmt = $pdo->prepare($fbSql);
+            $fbStmt->execute([':r_start' => $rangeStart, ':r_end' => $rangeEnd]);
+            $rows = $fbStmt->fetchAll();
+        }
+    }
 
     $periodSummary = ['revenue' => 0.0, 'commission' => 0.0, 'owner_net' => 0.0, 'orders' => 0];
 

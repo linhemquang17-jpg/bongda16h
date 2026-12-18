@@ -93,5 +93,6 @@ jobs:
             .gitignore
             config/database.local.*
             .env*
+            logs/*.log
             node_modules/**
             vendor/**

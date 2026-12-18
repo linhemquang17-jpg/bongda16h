@@ -8,9 +8,13 @@
 /**
  * Tự động đồng bộ cấu trúc cột/bảng cần thiết cho chức năng xóa tài khoản (an toàn, chỉ chạy 1 lần/request)
  */
-function ensureAccountDeletionSchema(PDO $pdo) {
+function ensureAccountDeletionSchema(PDO $pdo, $force = false) {
     static $synced = false;
-    if ($synced) {
+    if ($synced && !$force) {
+        return;
+    }
+    if (!$force && !empty($_SESSION['_del_schema_synced_v1'])) {
+        $synced = true;
         return;
     }
     $synced = true;
@@ -25,10 +29,10 @@ function ensureAccountDeletionSchema(PDO $pdo) {
         $cols = $pdo->query("SHOW COLUMNS FROM `nguoi_dung`")->fetchAll(PDO::FETCH_COLUMN);
         if (!empty($cols)) {
             if (!in_array('trang_thai', $cols, true)) {
-                $pdo->exec("ALTER TABLE `nguoi_dung` ADD COLUMN `trang_thai` ENUM('Hoạt động', 'Chờ xóa', 'Đã xóa') NOT NULL DEFAULT 'Hoạt động' AFTER `mat_khau`");
+                $pdo->exec("ALTER TABLE `nguoi_dung` ADD COLUMN `trang_thai` ENUM('Hoạt động', 'Chờ xóa', 'Đã xóa') NOT NULL DEFAULT 'Hoạt động'");
             }
             if (!in_array('deleted_at', $cols, true)) {
-                $pdo->exec("ALTER TABLE `nguoi_dung` ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL AFTER `created_at`");
+                $pdo->exec("ALTER TABLE `nguoi_dung` ADD COLUMN `deleted_at` TIMESTAMP NULL DEFAULT NULL");
             }
         }
 
@@ -79,8 +83,15 @@ function ensureAccountDeletionSchema(PDO $pdo) {
                 error_log('Account deletion hinh_thuc upgrade notice: ' . $enumErr->getMessage());
             }
         }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['_del_schema_synced_v1'] = true;
+        }
     } catch (Throwable $e) {
-        error_log('Account deletion schema sync notice: ' . $e->getMessage());
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_SCHEMA', 'Account deletion schema sync notice: ' . $e->getMessage(), __FILE__, __LINE__);
+        } else {
+            error_log('Account deletion schema sync notice: ' . $e->getMessage());
+        }
     }
 }
 
@@ -142,11 +153,13 @@ function executeAccountDeletionOrAnonymization(PDO $pdo, array $targetUser, arra
 
     $initiatedBy     = $options['initiated_by'] ?? 'customer'; // 'customer' | 'admin'
     $confirmPhone    = trim((string)($options['confirm_phone'] ?? ''));
-    $lyDo            = mb_substr(trim((string)($options['ly_do'] ?? '')), 0, 500, 'UTF-8');
+    $rawLyDo         = trim((string)($options['ly_do'] ?? ''));
+    $lyDo            = function_exists('safeSubstr') ? safeSubstr($rawLyDo, 0, 500) : substr($rawLyDo, 0, 500);
     $adminId         = isset($options['admin_id']) ? (int)$options['admin_id'] : null;
     $requestId       = isset($options['request_id']) ? (int)$options['request_id'] : null;
     $allowWithActive = !empty($options['allow_with_active']);
-    $customNote      = mb_substr(trim((string)($options['ghi_chu'] ?? '')), 0, 500, 'UTF-8');
+    $rawNote         = trim((string)($options['ghi_chu'] ?? ''));
+    $customNote      = function_exists('safeSubstr') ? safeSubstr($rawNote, 0, 500) : substr($rawNote, 0, 500);
     $today           = $options['today'] ?? date('Y-m-d');
     $nowTime         = $options['now_time'] ?? date('H:i:s');
     $nowDateTime     = $options['now_datetime'] ?? date('Y-m-d H:i:s');

@@ -5,21 +5,25 @@
  * Tương thích: Cả môi trường Localhost (XAMPP) và Hosting (InfinityFree)
  */
 
-// Chế độ debug an toàn: Cho phép xem chi tiết lỗi PHP khi cần kiểm tra hosting (thêm ?debug_bongda=1)
-if (isset($_GET['debug_bongda']) && $_GET['debug_bongda'] === '1') {
-    ini_set('display_errors', '1');
-    ini_set('display_startup_errors', '1');
-    error_reporting(E_ALL);
+// Tự động nhận diện môi trường: Localhost (XAMPP) hay Online (Hosting InfinityFree)
+$httpHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+$hostNoPort = preg_replace('/:\d+$/', '', $httpHost);
+$isLocal = in_array($hostNoPort, ['localhost', '127.0.0.1'], true) || (php_sapi_name() === 'cli');
+
+// Nạp cơ chế ghi log lỗi an toàn (không bật display_errors công khai trên hosting thật)
+$errorLoggerFile = __DIR__ . '/../includes/error_logger.php';
+if (file_exists($errorLoggerFile)) {
+    require_once $errorLoggerFile;
+    bongdaRegisterErrorHandlers($isLocal);
 } else {
-    ini_set('display_errors', '0');
+    @ini_set('display_errors', $isLocal ? '1' : '0');
+    @ini_set('display_startup_errors', $isLocal ? '1' : '0');
+    @ini_set('log_errors', '1');
 }
 
 if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
     session_start();
 }
-
-// Tự động nhận diện môi trường: Localhost (XAMPP) hay Online (Hosting InfinityFree)
-$isLocal = in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost', '127.0.0.1']) || (php_sapi_name() === 'cli');
 
 // Nạp file cấu hình bảo mật riêng nếu có (file database.local.php nằm trong .gitignore, không bị đẩy lên Git)
 $localConfigFile = __DIR__ . '/database.local.php';
@@ -62,9 +66,13 @@ if ($isLocal) {
  * Tự động đồng bộ và bảo đảm cấu trúc bảng san_bong (bổ sung an toàn các cột còn thiếu)
  * @param PDO $pdo
  */
-function ensureDatabaseSchemaSynced($pdo) {
+function ensureDatabaseSchemaSynced($pdo, $force = false) {
     static $checked = false;
-    if ($checked) return;
+    if ($checked && !$force) return;
+    if (!$force && !empty($_SESSION['_db_schema_synced_v1'])) {
+        $checked = true;
+        return;
+    }
     $checked = true;
 
     try {
@@ -76,13 +84,13 @@ function ensureDatabaseSchemaSynced($pdo) {
         $needsAvatar = !in_array('hinh_anh_dai_dien', $cols);
 
         if ($needsDiaChi) {
-            $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `dia_chi` VARCHAR(255) DEFAULT NULL AFTER `ten_san`");
+            $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `dia_chi` VARCHAR(255) DEFAULT NULL");
         }
         if ($needsLinkMap) {
-            $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `link_google_map` TEXT DEFAULT NULL AFTER `dia_chi`");
+            $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `link_google_map` TEXT DEFAULT NULL");
         }
         if ($needsAvatar) {
-            $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `hinh_anh_dai_dien` VARCHAR(255) DEFAULT NULL AFTER `link_google_map`");
+            $pdo->exec("ALTER TABLE `san_bong` ADD COLUMN `hinh_anh_dai_dien` VARCHAR(255) DEFAULT NULL");
         }
 
         if ($needsDiaChi || $needsLinkMap) {
@@ -115,8 +123,15 @@ function ensureDatabaseSchemaSynced($pdo) {
                 WHERE s.hinh_anh_dai_dien IS NULL OR s.hinh_anh_dai_dien = ''
             ");
         }
-    } catch (Exception $e) {
-        error_log('Database schema check notice: ' . $e->getMessage());
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['_db_schema_synced_v1'] = true;
+        }
+    } catch (Throwable $e) {
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_SCHEMA', 'Database schema check notice: ' . $e->getMessage(), __FILE__, __LINE__);
+        } else {
+            error_log('Database schema check notice: ' . $e->getMessage());
+        }
     }
 }
 
@@ -147,20 +162,31 @@ function getDBConnection() {
         try {
             $pdoInstance = new PDO($dsn, DB_USER, DB_PASS, $options);
             ensureDatabaseSchemaSynced($pdoInstance);
-        } catch (PDOException $e) {
-            error_log('Database Connection Error: ' . $e->getMessage());
+        } catch (Throwable $e) {
+            $refId = function_exists('bongdaLogError')
+                ? bongdaLogError('DB_CONNECT', $e->getMessage(), __FILE__, __LINE__)
+                : 'ERR-DB';
+
+            if (!headers_sent() && php_sapi_name() !== 'cli') {
+                http_response_code(503);
+            }
+
+            $httpHostCheck = preg_replace('/:\d+$/', '', strtolower((string)($_SERVER['HTTP_HOST'] ?? '')));
+            $isLocalEnv = in_array($httpHostCheck, ['localhost', '127.0.0.1'], true) || (php_sapi_name() === 'cli');
+            $isAdminSession = !empty($_SESSION['user']['vai_tro_id']) && (int)$_SESSION['user']['vai_tro_id'] === 1;
+
+            $detailHtml = '';
+            if ($isLocalEnv || $isAdminSession) {
+                $safeErr = function_exists('bongdaLogMaskSecrets') ? bongdaLogMaskSecrets($e->getMessage()) : 'Connection failed';
+                $detailHtml = '<p style="font-size:13px;color:#6c757d;">Chi tiết kỹ thuật (chỉ hiển thị cho Quản trị/Local): ' . htmlspecialchars($safeErr, ENT_QUOTES, 'UTF-8') . '</p>';
+            }
+
             die(
-                '<div style="font-family:sans-serif;padding:30px;max-width:600px;margin:50px auto;border:1px solid #dc3545;border-radius:8px;background:#fff5f5;color:#721c24;">' .
-                '<h2 style="margin-top:0;">Lỗi kết nối cơ sở dữ liệu!</h2>' .
-                '<p>Không thể kết nối đến cơ sở dữ liệu <strong>' . htmlspecialchars(DB_NAME) . '</strong> trên máy chủ <strong>' . htmlspecialchars(DB_HOST) . '</strong>.</p>' .
-                '<p>Vui lòng kiểm tra lại các thông tin trong file <code>config/database.php</code>:</p>' .
-                '<ul>' .
-                '<li><strong>Host:</strong> ' . htmlspecialchars(DB_HOST) . '</li>' .
-                '<li><strong>Database:</strong> ' . htmlspecialchars(DB_NAME) . '</li>' .
-                '<li><strong>User:</strong> ' . htmlspecialchars(DB_USER) . '</li>' .
-                '<li>Đã tạo Database và User trên InfinityFree chưa?</li>' .
-                '</ul>' .
-                '<p style="font-size:13px;color:#6c757d;">Chi tiết kỹ thuật: ' . htmlspecialchars($e->getMessage()) . '</p>' .
+                '<div style="font-family:sans-serif;padding:30px;max-width:600px;margin:50px auto;border:1px solid #dc3545;border-radius:10px;background:#fff5f5;color:#721c24;">' .
+                '<h2 style="margin-top:0;">Không thể kết nối cơ sở dữ liệu!</h2>' .
+                '<p>Hệ thống hiện tạm thời không thể kết nối đến máy chủ cơ sở dữ liệu. Vui lòng thử lại sau ít phút hoặc liên hệ Quản trị viên.</p>' .
+                '<p style="font-size:13px;">Mã tra cứu sự cố: <strong>' . htmlspecialchars($refId, ENT_QUOTES, 'UTF-8') . '</strong></p>' .
+                $detailHtml .
                 '</div>'
             );
         }
@@ -172,8 +198,8 @@ function getDBConnection() {
 // Khởi tạo sẵn biến $pdo để tương thích nếu có code gọi biến $pdo trực tiếp
 try {
     $pdo = getDBConnection();
-} catch (Exception $e) {
-    // getDBConnection đã xử lý thông báo lỗi
+} catch (Throwable $e) {
+    // getDBConnection đã xử lý thông báo lỗi an toàn
 }
 
 /**
@@ -186,13 +212,14 @@ function testDBConnection() {
         $version = $db->query('SELECT VERSION()')->fetchColumn();
         return [
             'success' => true,
-            'message' => 'Kết nối thành công đến database ' . DB_NAME,
+            'message' => 'Kết nối cơ sở dữ liệu thành công',
             'version' => $version
         ];
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
+        $safeMsg = function_exists('bongdaLogMaskSecrets') ? bongdaLogMaskSecrets($e->getMessage()) : 'Lỗi kết nối';
         return [
             'success' => false,
-            'message' => 'Lỗi kết nối: ' . $e->getMessage(),
+            'message' => 'Lỗi kết nối: ' . $safeMsg,
             'version' => null
         ];
     }

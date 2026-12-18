@@ -119,35 +119,55 @@ if ($sortBy === 'price_asc') {
     $orderBy = "ORDER BY s.ten_san ASC";
 }
 
-// Đếm tổng số sân phù hợp
-$countSql = "
-    SELECT COUNT(*) 
-    FROM san_bong s
-    LEFT JOIN cum_san c ON s.cum_san_id = c.id
-    LEFT JOIN loai_san l ON s.loai_san_id = l.id
-    {$whereClause}
-";
-$countStmt = $pdo->prepare($countSql);
-$countStmt->execute($params);
-$totalRecords = (int)$countStmt->fetchColumn();
-$totalPages   = max(1, (int)ceil($totalRecords / $limit));
+// Đếm tổng số sân phù hợp & lấy danh sách sân (có fallback an toàn nếu hosting chưa kịp đồng bộ cột khu_vuc/tinh_thanh)
+$totalRecords = 0;
+$totalPages   = 1;
+$pitches      = [];
+try {
+    $countSql = "
+        SELECT COUNT(*) 
+        FROM san_bong s
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
+        LEFT JOIN loai_san l ON s.loai_san_id = l.id
+        {$whereClause}
+    ";
+    $countStmt = $pdo->prepare($countSql);
+    $countStmt->execute($params);
+    $totalRecords = (int)$countStmt->fetchColumn();
+    $totalPages   = max(1, (int)ceil($totalRecords / $limit));
 
-// Lấy danh sách sân cho trang hiện tại
-$sql = "
-    SELECT s.*, c.ten_cum_san, c.khu_vuc, c.tinh_thanh, c.gio_mo_cua, c.gio_dong_cua,
-           COALESCE(NULLIF(s.dia_chi, ''), c.dia_chi) AS dia_chi, 
-           COALESCE(NULLIF(s.link_google_map, ''), c.link_google_map) AS link_google_map,
-           l.ten_loai 
-    FROM san_bong s
-    LEFT JOIN cum_san c ON s.cum_san_id = c.id
-    LEFT JOIN loai_san l ON s.loai_san_id = l.id
-    {$whereClause}
-    {$orderBy}
-    LIMIT {$limit} OFFSET {$offset}
-";
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$pitches = $stmt->fetchAll();
+    $sql = "
+        SELECT s.*, c.ten_cum_san, c.khu_vuc, c.tinh_thanh, c.gio_mo_cua, c.gio_dong_cua,
+               COALESCE(NULLIF(s.dia_chi, ''), c.dia_chi) AS dia_chi, 
+               COALESCE(NULLIF(s.link_google_map, ''), c.link_google_map) AS link_google_map,
+               l.ten_loai 
+        FROM san_bong s
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
+        LEFT JOIN loai_san l ON s.loai_san_id = l.id
+        {$whereClause}
+        {$orderBy}
+        LIMIT {$limit} OFFSET {$offset}
+    ";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $pitches = $stmt->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_SAN_BONG_PUBLIC', $e->getMessage(), __FILE__, __LINE__);
+    }
+    try {
+        $pitches = $pdo->query("
+            SELECT s.*, c.ten_cum_san, c.gio_mo_cua, c.gio_dong_cua, c.dia_chi, c.link_google_map, l.ten_loai
+            FROM san_bong s
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            LEFT JOIN loai_san l ON s.loai_san_id = l.id
+            ORDER BY s.id ASC
+            LIMIT {$limit} OFFSET {$offset}
+        ")->fetchAll();
+        $totalRecords = count($pitches);
+        $totalPages   = 1;
+    } catch (Throwable $e2) {}
+}
 
 // Kiểm tra tình trạng còn trống thực tế cho từng sân từ Database
 $checkDate = !empty($ngayDat) ? $ngayDat : date('Y-m-d');

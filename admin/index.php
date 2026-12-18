@@ -7,13 +7,50 @@ $pageTitle = 'Bảng Điều Khiển Tổng Quan';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/account_deletion.php';
-require_once __DIR__ . '/../includes/revenue_commission.php';
 require_once __DIR__ . '/auth_check.php';
 
+$dbWarnings = [];
+
+// Nạp an toàn các module mở rộng (tránh lỗi HTTP 500 nếu file mới chưa kịp đồng bộ lên hosting)
+$accountDelFile = __DIR__ . '/../includes/account_deletion.php';
+if (file_exists($accountDelFile)) {
+    require_once $accountDelFile;
+} else {
+    $dbWarnings[] = 'Thiếu file thư viện includes/account_deletion.php trên hosting. Vui lòng đồng bộ đầy đủ thư mục includes/.';
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('MISSING_FILE', 'Missing includes/account_deletion.php', __FILE__, __LINE__);
+    }
+}
+
+$revenueCommFile = __DIR__ . '/../includes/revenue_commission.php';
+if (file_exists($revenueCommFile)) {
+    require_once $revenueCommFile;
+} else {
+    $dbWarnings[] = 'Thiếu file thư viện includes/revenue_commission.php trên hosting. Vui lòng đồng bộ đầy đủ thư mục includes/.';
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('MISSING_FILE', 'Missing includes/revenue_commission.php', __FILE__, __LINE__);
+    }
+}
+
 $pdo = getDBConnection();
-ensureAccountDeletionSchema($pdo);
-ensureRevenueCommissionSchema($pdo);
+if (function_exists('ensureAccountDeletionSchema')) {
+    try {
+        ensureAccountDeletionSchema($pdo);
+    } catch (Throwable $e) {
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SCHEMA_SYNC', $e->getMessage(), __FILE__, __LINE__);
+        }
+    }
+}
+if (function_exists('ensureRevenueCommissionSchema')) {
+    try {
+        ensureRevenueCommissionSchema($pdo);
+    } catch (Throwable $e) {
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SCHEMA_SYNC', $e->getMessage(), __FILE__, __LINE__);
+        }
+    }
+}
 
 // Khởi tạo các giá trị mặc định an toàn chống lỗi HTTP 500
 $totalPitches      = 0;
@@ -27,16 +64,22 @@ $canceledBookings  = 0;
 $validRevenue      = 0.0;
 $recentBookings    = [];
 $todayList         = [];
-$dbWarnings        = [];
 
 // 1. Thống kê số lượng
 try {
     $totalPitches   = (int)$pdo->query("SELECT COUNT(*) FROM san_bong")->fetchColumn();
     $totalComplexes = (int)$pdo->query("SELECT COUNT(*) FROM cum_san")->fetchColumn();
-    $totalUsers     = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai != 'Đã xóa'")->fetchColumn();
+    try {
+        $totalUsers = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai IS NULL OR trang_thai != 'Đã xóa'")->fetchColumn();
+    } catch (Throwable $ue) {
+        $totalUsers = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung")->fetchColumn();
+    }
     $totalBookings  = (int)$pdo->query("SELECT COUNT(*) FROM dat_san")->fetchColumn();
 } catch (Throwable $e) {
     $dbWarnings[] = "Lỗi thống kê số lượng: " . $e->getMessage();
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_DASHBOARD', $e->getMessage(), __FILE__, __LINE__);
+    }
 }
 
 // 2. Thống kê trạng thái đơn
@@ -47,18 +90,36 @@ try {
     $canceledBookings  = (int)$pdo->query("SELECT COUNT(*) FROM dat_san WHERE trang_thai_dat = 'Đã hủy'")->fetchColumn();
 } catch (Throwable $e) {
     $dbWarnings[] = "Lỗi thống kê trạng thái đơn: " . $e->getMessage();
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_DASHBOARD', $e->getMessage(), __FILE__, __LINE__);
+    }
 }
 
 // 3. Doanh thu & Hoa hồng 2% thực tế từ Database (loại trừ đơn hủy & hoàn tiền)
 $totalCommission = 0.0;
 $totalOwnerNet   = 0.0;
 try {
-    $revKpi          = getRevenueKpiStats($pdo);
-    $validRevenue    = (float)$revKpi['total_revenue'];
-    $totalCommission = (float)$revKpi['total_commission'];
-    $totalOwnerNet   = (float)$revKpi['total_owner_net'];
+    if (function_exists('getRevenueKpiStats')) {
+        $revKpi          = getRevenueKpiStats($pdo);
+        $validRevenue    = (float)$revKpi['total_revenue'];
+        $totalCommission = (float)$revKpi['total_commission'];
+        $totalOwnerNet   = (float)$revKpi['total_owner_net'];
+    } else {
+        $validRevenue = (float)$pdo->query("
+            SELECT COALESCE(SUM(t.so_tien), 0)
+            FROM thanh_toan t
+            JOIN dat_san d ON t.dat_san_id = d.id
+            WHERE t.trang_thai_thanh_toan = 'Đã thanh toán đủ'
+              AND d.trang_thai_dat != 'Đã hủy'
+        ")->fetchColumn();
+        $totalCommission = round($validRevenue * 0.02, 2);
+        $totalOwnerNet   = round($validRevenue - $totalCommission, 2);
+    }
 } catch (Throwable $e) {
     $dbWarnings[] = "Lỗi bảng thanh toán: " . $e->getMessage();
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_DASHBOARD', $e->getMessage(), __FILE__, __LINE__);
+    }
 }
 
 // 4. Danh sách 6 đơn đặt sân mới nhất
@@ -120,7 +181,6 @@ require_once __DIR__ . '/header.php';
         </a>
     </div>
 <?php endif; ?>
-?>
 
 <div class="d-flex align-items-center justify-content-between mb-4">
     <div>
@@ -221,16 +281,20 @@ require_once __DIR__ . '/header.php';
                                     <td>
                                         <div class="fw-semibold"><?php echo e($b['ten_khach'] ?? 'Khách hàng đã xóa'); ?></div>
                                         <small class="text-muted">
-                                            <?php echo isAnonymizedPhone($b['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($b['sdt_khach'] ?? '—'); ?>
+                                            <?php
+                                            $bPhone = $b['sdt_khach'] ?? '';
+                                            $bAnon = function_exists('isAnonymizedPhone') ? isAnonymizedPhone($bPhone) : (strncmp((string)$bPhone, 'del_', 4) === 0);
+                                            echo $bAnon ? 'Đã ẩn danh' : e($bPhone !== '' ? $bPhone : '—');
+                                            ?>
                                         </small>
                                     </td>
                                     <td>
-                                        <div><?php echo e($b['ten_san']); ?></div>
-                                        <small class="text-muted"><?php echo e($b['ten_cum_san']); ?></small>
+                                        <div><?php echo e($b['ten_san'] ?? 'Sân đã xóa'); ?></div>
+                                        <small class="text-muted"><?php echo e($b['ten_cum_san'] ?? ''); ?></small>
                                     </td>
                                     <td>
-                                        <div class="fw-semibold text-dark"><?php echo substr($b['gio_bat_dau'], 0, 5); ?> - <?php echo substr($b['gio_ket_thuc'], 0, 5); ?></div>
-                                        <small class="text-muted"><?php echo formatDate($b['ngay_dat']); ?></small>
+                                        <div class="fw-semibold text-dark"><?php echo formatTime($b['gio_bat_dau'] ?? ''); ?> - <?php echo formatTime($b['gio_ket_thuc'] ?? ''); ?></div>
+                                        <small class="text-muted"><?php echo formatDate($b['ngay_dat'] ?? ''); ?></small>
                                     </td>
                                     <td><strong class="text-danger"><?php echo formatCurrency($b['tong_tien']); ?></strong></td>
                                     <td><?php echo renderBookingStatusBadge($b['trang_thai_dat']); ?></td>
@@ -264,14 +328,18 @@ require_once __DIR__ . '/header.php';
                         <?php foreach ($todayList as $td): ?>
                             <div class="list-group-item px-0 py-2 border-bottom">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <strong class="text-success"><?php echo substr($td['gio_bat_dau'], 0, 5); ?> - <?php echo substr($td['gio_ket_thuc'], 0, 5); ?></strong>
-                                    <?php echo renderBookingStatusBadge($td['trang_thai_dat']); ?>
+                                    <strong class="text-success"><?php echo formatTime($td['gio_bat_dau'] ?? ''); ?> - <?php echo formatTime($td['gio_ket_thuc'] ?? ''); ?></strong>
+                                    <?php echo renderBookingStatusBadge($td['trang_thai_dat'] ?? ''); ?>
                                 </div>
-                                <div class="small fw-semibold"><?php echo e($td['ten_san']); ?> (<?php echo e($td['ten_cum_san']); ?>)</div>
+                                <div class="small fw-semibold"><?php echo e($td['ten_san'] ?? 'Sân bóng'); ?> (<?php echo e($td['ten_cum_san'] ?? ''); ?>)</div>
                                 <div class="small text-muted">
                                     <i class="bi bi-person me-1"></i>
                                     <?php echo e($td['ten_khach'] ?? 'Khách hàng đã xóa'); ?>
-                                    - <?php echo isAnonymizedPhone($td['sdt_khach'] ?? '') ? 'Đã ẩn danh' : e($td['sdt_khach'] ?? '—'); ?>
+                                    - <?php
+                                    $tdPhone = $td['sdt_khach'] ?? '';
+                                    $tdAnon = function_exists('isAnonymizedPhone') ? isAnonymizedPhone($tdPhone) : (strncmp((string)$tdPhone, 'del_', 4) === 0);
+                                    echo $tdAnon ? 'Đã ẩn danh' : e($tdPhone !== '' ? $tdPhone : '—');
+                                    ?>
                                 </div>
                             </div>
                         <?php endforeach; ?>

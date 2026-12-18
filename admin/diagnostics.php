@@ -7,7 +7,12 @@ $pageTitle = 'Chẩn Đoán & Kiểm Tra Hệ Thống';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/revenue_commission.php';
+if (file_exists(__DIR__ . '/../includes/revenue_commission.php')) {
+    require_once __DIR__ . '/../includes/revenue_commission.php';
+}
+if (file_exists(__DIR__ . '/../includes/account_deletion.php')) {
+    require_once __DIR__ . '/../includes/account_deletion.php';
+}
 
 // Bảo mật: Cho phép truy cập nếu đã đăng nhập Admin HOẶC sử dụng Access Key bí mật
 $accessKey = $_GET['key'] ?? ($_POST['key'] ?? '');
@@ -60,8 +65,8 @@ if (!$isAuthorized) {
         <form method="POST">
             <div class="mb-3">
                 <label class="form-label fw-semibold small">Mã Khóa Chẩn Đoán (Maintenance Key):</label>
-                <input type="password" name="admin_pin" class="form-control" placeholder="Nhập: bongda16h_fix_2026" required autofocus>
-                <div class="form-text">Mặc định được thiết lập an toàn: <code>bongda16h_fix_2026</code></div>
+                <input type="password" name="admin_pin" class="form-control" placeholder="Nhập mã khóa chẩn đoán..." required autofocus>
+                <div class="form-text">Chỉ dành cho Quản trị viên hệ thống. Bạn cũng có thể đăng nhập tài khoản Admin trước khi mở trang này.</div>
             </div>
             <button type="submit" name="submit_key" class="btn btn-primary w-100 py-2 fw-semibold">
                 <i class="bi bi-unlock-fill me-1"></i> Mở Khóa Kiểm Tra
@@ -144,7 +149,18 @@ $actionResult = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $act = $_POST['action'];
 
-    if ($act === 'create_upload_dirs') {
+    if ($act === 'clear_error_log') {
+        if (function_exists('bongdaGetErrorLogPath')) {
+            $logPath = bongdaGetErrorLogPath();
+            if (file_exists($logPath)) {
+                @file_put_contents($logPath, '');
+            }
+        }
+        $actionResult = [
+            'type' => 'success',
+            'msg' => 'Đã xóa sạch nội dung file nhật ký lỗi logs/php_errors.log!'
+        ];
+    } elseif ($act === 'create_upload_dirs') {
         if (!is_dir($uploadRootDir)) @mkdir($uploadRootDir, 0777, true);
         if (!is_dir($uploadSanBongDir)) @mkdir($uploadSanBongDir, 0777, true);
         $actionResult = [
@@ -354,7 +370,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         // Đồng bộ đầy đủ bảng & cột cho doanh thu, hoa hồng 2%, khu vực và chủ sân
         try {
-            ensureRevenueCommissionSchema($pdo);
+            if (function_exists('ensureDatabaseSchemaSynced')) {
+                ensureDatabaseSchemaSynced($pdo, true);
+            }
+            if (function_exists('ensureAccountDeletionSchema')) {
+                ensureAccountDeletionSchema($pdo, true);
+            }
+            if (function_exists('ensureRevenueCommissionSchema')) {
+                ensureRevenueCommissionSchema($pdo, true);
+            }
             $created[] = 'Đồng bộ schema Doanh thu, Hoa hồng 2%, Chủ sân & lịch sử giao dịch';
         } catch (Throwable $e) { $errors[] = "revenue_commission: " . $e->getMessage(); }
 
@@ -503,7 +527,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             </div>
         <?php else: ?>
             <!-- BẢNG DỮ LIỆU ĐỐI CHIẾU -->
-            <h6 class="fw-bold mt-3 mb-2 small text-uppercase text-secondary">Đối chiếu danh sách 11 bảng chuẩn:</h6>
+            <h6 class="fw-bold mt-3 mb-2 small text-uppercase text-secondary">Đối chiếu danh sách <?php echo count($requiredTables); ?> bảng chuẩn:</h6>
             <div class="table-responsive">
                 <table class="table table-bordered table-sm align-middle mb-0">
                     <thead class="table-light small">
@@ -557,7 +581,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 </div>
             <?php else: ?>
                 <div class="alert alert-success mt-3 mb-0 py-2 small">
-                    <i class="bi bi-check-circle-fill me-1"></i> Toàn bộ 11 bảng chuẩn đã hiện diện đầy đủ trong cơ sở dữ liệu!
+                    <i class="bi bi-check-circle-fill me-1"></i> Toàn bộ <?php echo count($requiredTables); ?> bảng chuẩn đã hiện diện đầy đủ trong cơ sở dữ liệu!
                 </div>
             <?php endif; ?>
         <?php endif; ?>
@@ -665,6 +689,96 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     </button>
                 </form>
             </div>
+        <?php endif; ?>
+    </div>
+</div>
+
+<!-- 5. KIỂM TRA TỆP MÃ NGUỒN QUAN TRỌNG & NHẬT KÝ LỖI AN TOÀN -->
+<?php
+$criticalFiles = [
+    'config/database.php',
+    'includes/error_logger.php',
+    'includes/functions.php',
+    'includes/auth.php',
+    'includes/account_deletion.php',
+    'includes/revenue_commission.php',
+    'admin/auth_check.php',
+    'admin/header.php',
+    'admin/footer.php',
+    'admin/index.php',
+    'admin/thanh-toan.php',
+    'admin/doanh-thu-chu-san.php',
+    'admin/ajax_revenue_stats.php',
+    'admin/export_revenue.php',
+    'admin/nguoi-dung.php',
+    'admin/san-bong.php',
+    'admin/cum-san.php',
+    'admin/don-dat-san.php',
+    'admin/chi-tiet-don.php'
+];
+$rootBase = dirname(__DIR__);
+$missingFiles = [];
+foreach ($criticalFiles as $cf) {
+    if (!file_exists($rootBase . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $cf))) {
+        $missingFiles[] = $cf;
+    }
+}
+
+$logLines = [];
+$logFilePath = function_exists('bongdaGetErrorLogPath') ? bongdaGetErrorLogPath() : ($rootBase . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'php_errors.log');
+if (file_exists($logFilePath) && is_readable($logFilePath)) {
+    $allLines = @file($logFilePath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (is_array($allLines)) {
+        $logLines = array_slice($allLines, -40);
+    }
+}
+?>
+<div class="card card-custom">
+    <div class="card-header-custom d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-file-earmark-check text-primary me-2"></i> 5. Kiểm Tra File Mã Nguồn Trên Hosting</span>
+        <?php if (empty($missingFiles)): ?>
+            <span class="badge badge-status bg-success text-white">Đầy Đủ <?php echo count($criticalFiles); ?>/<?php echo count($criticalFiles); ?> File</span>
+        <?php else: ?>
+            <span class="badge badge-status bg-danger text-white">Thiếu <?php echo count($missingFiles); ?> File</span>
+        <?php endif; ?>
+    </div>
+    <div class="card-body">
+        <?php if (empty($missingFiles)): ?>
+            <div class="alert alert-success mb-0 py-2 small">
+                <i class="bi bi-check-circle-fill me-1"></i> Toàn bộ các tệp PHP quan trọng của hệ thống và Admin đã được đồng bộ đầy đủ trên hosting.
+            </div>
+        <?php else: ?>
+            <div class="alert alert-danger mb-0 small">
+                <strong>Phát hiện tệp chưa được upload lên hosting (nguyên nhân phổ biến gây HTTP 500):</strong>
+                <ul class="mb-0 mt-2">
+                    <?php foreach ($missingFiles as $mf): ?>
+                        <li><code><?php echo e($mf); ?></code></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
+
+<div class="card card-custom">
+    <div class="card-header-custom d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-journal-text text-danger me-2"></i> 6. Nhật Ký Lỗi Hệ Thống (40 dòng gần nhất - Đã ẩn mật khẩu)</span>
+        <?php if (!empty($logLines)): ?>
+            <form method="POST" class="mb-0">
+                <input type="hidden" name="action" value="clear_error_log">
+                <button type="submit" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-trash me-1"></i> Xóa nhật ký
+                </button>
+            </form>
+        <?php endif; ?>
+    </div>
+    <div class="card-body">
+        <?php if (empty($logLines)): ?>
+            <div class="alert alert-success mb-0 py-2 small">
+                <i class="bi bi-check-circle-fill me-1"></i> Chưa ghi nhận lỗi PHP hoặc SQL nào trong <code>logs/php_errors.log</code>.
+            </div>
+        <?php else: ?>
+            <pre class="bg-dark text-light p-3 rounded-3 small mb-0" style="max-height: 320px; overflow-y: auto; white-space: pre-wrap;"><?php echo e(implode("\n", $logLines)); ?></pre>
         <?php endif; ?>
     </div>
 </div>

@@ -8,7 +8,7 @@ require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/auth.php';
 
 $currentUser = getCurrentUser();
-$currentUrl = $_SERVER['REQUEST_URI'];
+$currentUrl = (string)($_SERVER['REQUEST_URI'] ?? '');
 ?>
 <!DOCTYPE html>
 <html lang="vi">

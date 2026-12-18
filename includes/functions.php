@@ -5,10 +5,28 @@
 
 require_once __DIR__ . '/../config/database.php';
 
-// Polyfill tương thích mọi phiên bản PHP (< 8.0) trên Hosting InfinityFree
+// Polyfill tương thích mọi phiên bản PHP (< 8.0) và trường hợp thiếu extension mbstring trên Hosting InfinityFree
+if (!function_exists('mb_strpos')) {
+    function mb_strpos($haystack, $needle, $offset = 0, $encoding = null) {
+        return strpos((string)$haystack, (string)$needle, (int)$offset);
+    }
+}
+if (!function_exists('mb_substr')) {
+    function mb_substr($string, $start, $length = null, $encoding = null) {
+        $str = (string)$string;
+        if (function_exists('preg_split')) {
+            $chars = @preg_split('//u', $str, -1, PREG_SPLIT_NO_EMPTY);
+            if (is_array($chars)) {
+                $slice = ($length === null) ? array_slice($chars, (int)$start) : array_slice($chars, (int)$start, (int)$length);
+                return implode('', $slice);
+            }
+        }
+        return ($length === null) ? substr($str, (int)$start) : substr($str, (int)$start, (int)$length);
+    }
+}
 if (!function_exists('str_contains')) {
     function str_contains($haystack, $needle) {
-        return $needle === '' || mb_strpos((string)$haystack, (string)$needle) !== false;
+        return $needle === '' || strpos((string)$haystack, (string)$needle) !== false;
     }
 }
 if (!function_exists('str_starts_with')) {
@@ -22,6 +40,17 @@ if (!function_exists('str_ends_with')) {
         $h = (string)$haystack;
         return $n === '' || $n === substr($h, -strlen($n));
     }
+}
+
+/**
+ * Cắt chuỗi UTF-8 an toàn (không bao giờ lỗi kể cả khi hosting tắt mbstring hoặc truyền NULL)
+ */
+function safeSubstr($str, $start, $length = null) {
+    $s = (string)($str ?? '');
+    if (function_exists('mb_substr')) {
+        return $length === null ? mb_substr($s, (int)$start, null, 'UTF-8') : mb_substr($s, (int)$start, (int)$length, 'UTF-8');
+    }
+    return $length === null ? substr($s, (int)$start) : substr($s, (int)$start, (int)$length);
 }
 
 /**
@@ -58,8 +87,8 @@ function formatDate($dateStr) {
  * Định dạng giờ HH:ii
  */
 function formatTime($timeStr) {
-    if (!$timeStr) return '';
-    return substr($timeStr, 0, 5);
+    if ($timeStr === null || $timeStr === '') return '';
+    return substr((string)$timeStr, 0, 5);
 }
 
 /**

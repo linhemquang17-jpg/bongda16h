@@ -86,21 +86,31 @@ if ($filterStatus !== '') {
 
 $whereSql = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
-$sql = "
-    SELECT t.*, d.ngay_dat, d.gio_bat_dau, d.gio_ket_thuc, d.trang_thai_dat,
-           u.ho_ten AS ten_khach, u.so_dien_thoai AS sdt_khach,
-           s.ten_san, c.ten_cum_san
-    FROM thanh_toan t
-    LEFT JOIN dat_san d ON t.dat_san_id = d.id
-    LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
-    LEFT JOIN san_bong s ON d.san_bong_id = s.id
-    LEFT JOIN cum_san c ON s.cum_san_id = c.id
-    {$whereSql}
-    ORDER BY t.id DESC
-";
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$rows = $stmt->fetchAll();
+$rows = [];
+try {
+    $sql = "
+        SELECT t.*, d.ngay_dat, d.gio_bat_dau, d.gio_ket_thuc, d.trang_thai_dat,
+               u.ho_ten AS ten_khach, u.so_dien_thoai AS sdt_khach,
+               s.ten_san, c.ten_cum_san
+        FROM thanh_toan t
+        LEFT JOIN dat_san d ON t.dat_san_id = d.id
+        LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
+        LEFT JOIN san_bong s ON d.san_bong_id = s.id
+        LEFT JOIN cum_san c ON s.cum_san_id = c.id
+        {$whereSql}
+        ORDER BY t.id DESC
+    ";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_EXPORT', $e->getMessage(), __FILE__, __LINE__);
+    }
+    setFlash('danger', 'Không thể xuất báo cáo doanh thu lúc này. Vui lòng thử lại sau!');
+    header('Location: ' . BASE_URL . '/admin/thanh-toan.php');
+    exit;
+}
 
 $filename = 'bao_cao_doanh_thu_hoa_hong_' . date('Ymd_His') . '.csv';
 header('Content-Type: text/csv; charset=utf-8');

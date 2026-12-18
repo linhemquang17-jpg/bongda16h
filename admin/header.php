@@ -12,9 +12,15 @@ if (!isStaffOrAdmin() && !isOwner()) {
     requireStaffOrAdmin();
 }
 
-$currentUser = getCurrentUser();
-$adminUri = $_SERVER['REQUEST_URI'];
+$currentUser = getCurrentUser() ?: ['ho_ten' => 'Quản trị viên', 'ten_vai_tro' => 'Admin'];
+$adminUri = (string)($_SERVER['REQUEST_URI'] ?? '');
 $isOwnerOnly = isOwner() && !isAdmin();
+$headerDisplayName = (string)($currentUser['ho_ten'] ?? 'Quản trị viên');
+$headerDisplayRole = (string)($currentUser['ten_vai_tro'] ?? 'Admin');
+$headerAvatarChar  = function_exists('safeSubstr') ? safeSubstr($headerDisplayName, 0, 1) : substr($headerDisplayName, 0, 1);
+if ($headerAvatarChar === '') {
+    $headerAvatarChar = 'A';
+}
 
 // Đếm số yêu cầu xóa tài khoản đang chờ duyệt (an toàn, không crash nếu bảng chưa tạo)
 $pendingDeleteCount = 0;
@@ -185,17 +191,17 @@ if (isAdmin()) {
 
             <div class="d-none d-md-block">
                 <span class="badge bg-success-subtle text-success border border-success px-3 py-1 rounded-pill">
-                    <i class="bi bi-database-check me-1"></i> Database: bongda16h (Active)
+                    <i class="bi bi-database-check me-1"></i> Hệ thống: MySQL Active
                 </span>
             </div>
 
             <div class="d-flex align-items-center gap-3">
                 <div class="text-end d-none d-sm-block">
-                    <span class="fw-bold d-block text-navy"><?php echo e($currentUser['ho_ten']); ?></span>
-                    <small class="badge bg-primary-subtle text-primary"><?php echo e($currentUser['ten_vai_tro']); ?></small>
+                    <span class="fw-bold d-block text-navy"><?php echo e($headerDisplayName); ?></span>
+                    <small class="badge bg-primary-subtle text-primary"><?php echo e($headerDisplayRole); ?></small>
                 </div>
                 <div class="rounded-circle bg-success text-white d-flex align-items-center justify-content-center fw-bold" style="width:40px;height:40px;">
-                    <?php echo mb_substr($currentUser['ho_ten'], 0, 1, 'UTF-8'); ?>
+                    <?php echo e($headerAvatarChar); ?>
                 </div>
             </div>
         </header>

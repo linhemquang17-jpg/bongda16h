@@ -97,22 +97,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$stmt = $pdo->query("
-    SELECT c.*, COUNT(s.id) as total_pitches, u.ho_ten AS ten_chu_san
-    FROM cum_san c
-    LEFT JOIN san_bong s ON c.id = s.cum_san_id
-    LEFT JOIN nguoi_dung u ON c.chu_san_id = u.id
-    GROUP BY c.id
-    ORDER BY c.id ASC
-");
-$complexes = $stmt->fetchAll();
+$complexes = [];
+$ownerCandidates = [];
+$cumSanWarning = null;
+try {
+    $stmt = $pdo->query("
+        SELECT c.*,
+               (SELECT COUNT(*) FROM san_bong s WHERE s.cum_san_id = c.id) AS total_pitches,
+               u.ho_ten AS ten_chu_san
+        FROM cum_san c
+        LEFT JOIN nguoi_dung u ON c.chu_san_id = u.id
+        ORDER BY c.id ASC
+    ");
+    $complexes = $stmt->fetchAll();
+} catch (Throwable $e) {
+    $cumSanWarning = 'Cảnh báo truy vấn cụm sân: ' . $e->getMessage();
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_CUM_SAN', $e->getMessage(), __FILE__, __LINE__);
+    }
+    try {
+        $complexes = $pdo->query("
+            SELECT c.*, (SELECT COUNT(*) FROM san_bong s WHERE s.cum_san_id = c.id) AS total_pitches, NULL AS ten_chu_san
+            FROM cum_san c
+            ORDER BY c.id ASC
+        ")->fetchAll();
+    } catch (Throwable $e2) {}
+}
 
-$ownerCandidates = $pdo->query("
-    SELECT id, ho_ten, so_dien_thoai, vai_tro_id
-    FROM nguoi_dung
-    WHERE vai_tro_id IN (1, 2, 4) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')
-    ORDER BY (vai_tro_id = 4) DESC, ho_ten ASC
-")->fetchAll();
+try {
+    $ownerCandidates = $pdo->query("
+        SELECT id, ho_ten, so_dien_thoai, vai_tro_id
+        FROM nguoi_dung
+        WHERE vai_tro_id IN (1, 2, 4) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')
+        ORDER BY (vai_tro_id = 4) DESC, ho_ten ASC
+    ")->fetchAll();
+} catch (Throwable $e) {
+    try {
+        $ownerCandidates = $pdo->query("SELECT id, ho_ten, so_dien_thoai, vai_tro_id FROM nguoi_dung WHERE vai_tro_id IN (1, 2, 4) ORDER BY ho_ten ASC")->fetchAll();
+    } catch (Throwable $e2) {}
+}
 
 require_once __DIR__ . '/header.php';
 ?>
@@ -128,6 +151,12 @@ require_once __DIR__ . '/header.php';
         </button>
     </div>
 </div>
+
+<?php if (!empty($cumSanWarning)): ?>
+    <div class="alert alert-warning border-0 shadow-sm rounded-3 mb-4">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i> <?php echo e($cumSanWarning); ?>
+    </div>
+<?php endif; ?>
 
 <div class="admin-card">
     <div class="admin-card-header">

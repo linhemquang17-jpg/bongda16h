@@ -93,17 +93,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Lấy danh sách ảnh
-$images = $pdo->query("
-    SELECT h.*, s.ten_san, c.ten_cum_san 
-    FROM hinh_anh_san h
-    LEFT JOIN san_bong s ON h.san_bong_id = s.id
-    LEFT JOIN cum_san c ON h.cum_san_id = c.id
-    ORDER BY h.id DESC
-")->fetchAll();
+// Lấy danh sách ảnh (an toàn chống lỗi HTTP 500)
+$images = [];
+$pitches = [];
+$complexes = [];
+try {
+    $images = $pdo->query("
+        SELECT h.*, s.ten_san, c.ten_cum_san 
+        FROM hinh_anh_san h
+        LEFT JOIN san_bong s ON h.san_bong_id = s.id
+        LEFT JOIN cum_san c ON h.cum_san_id = c.id
+        ORDER BY h.id DESC
+    ")->fetchAll();
 
-$pitches = $pdo->query("SELECT id, ten_san FROM san_bong ORDER BY id ASC")->fetchAll();
-$complexes = $pdo->query("SELECT id, ten_cum_san FROM cum_san ORDER BY id ASC")->fetchAll();
+    $pitches = $pdo->query("SELECT id, ten_san FROM san_bong ORDER BY id ASC")->fetchAll();
+    $complexes = $pdo->query("SELECT id, ten_cum_san FROM cum_san ORDER BY id ASC")->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_HINH_ANH', $e->getMessage(), __FILE__, __LINE__);
+    }
+}
 
 require_once __DIR__ . '/header.php';
 ?>

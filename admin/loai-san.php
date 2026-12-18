@@ -73,13 +73,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$types = $pdo->query("
-    SELECT l.*, COUNT(s.id) as pitch_count 
-    FROM loai_san l 
-    LEFT JOIN san_bong s ON l.id = s.loai_san_id 
-    GROUP BY l.id 
-    ORDER BY l.id ASC
-")->fetchAll();
+$types = [];
+try {
+    $types = $pdo->query("
+        SELECT l.*, (SELECT COUNT(*) FROM san_bong s WHERE s.loai_san_id = l.id) AS pitch_count
+        FROM loai_san l
+        ORDER BY l.id ASC
+    ")->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_LOAI_SAN', $e->getMessage(), __FILE__, __LINE__);
+    }
+}
 
 require_once __DIR__ . '/header.php';
 ?>

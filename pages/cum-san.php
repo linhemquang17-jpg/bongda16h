@@ -10,14 +10,19 @@ require_once __DIR__ . '/../includes/auth.php';
 
 $pdo = getDBConnection();
 
-$stmt = $pdo->query("
-    SELECT c.*, COUNT(s.id) as total_pitches
-    FROM cum_san c
-    LEFT JOIN san_bong s ON c.id = s.cum_san_id
-    GROUP BY c.id
-    ORDER BY c.id ASC
-");
-$cumSanList = $stmt->fetchAll();
+$cumSanList = [];
+try {
+    $stmt = $pdo->query("
+        SELECT c.*, (SELECT COUNT(*) FROM san_bong s WHERE s.cum_san_id = c.id) AS total_pitches
+        FROM cum_san c
+        ORDER BY c.id ASC
+    ");
+    $cumSanList = $stmt->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_CUM_SAN_PUBLIC', $e->getMessage(), __FILE__, __LINE__);
+    }
+}
 
 require_once __DIR__ . '/../includes/header.php';
 ?>

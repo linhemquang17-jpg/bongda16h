@@ -10,8 +10,10 @@ require_once __DIR__ . '/../includes/auth.php';
 
 // Nếu đã đăng nhập, chuyển hướng phù hợp
 if (isLoggedIn()) {
-    if (isAdmin()) {
+    if (isStaffOrAdmin()) {
         header('Location: ' . BASE_URL . '/admin/index.php');
+    } elseif (isOwner()) {
+        header('Location: ' . BASE_URL . '/admin/doanh-thu-chu-san.php');
     } else {
         header('Location: ' . BASE_URL . '/index.php');
     }

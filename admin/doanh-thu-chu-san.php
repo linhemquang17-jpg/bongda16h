@@ -21,14 +21,23 @@ $isAdminUser = isAdmin();
 
 // Xác định chủ sân cần xem (Chủ sân bị khóa cứng vào ID của chính mình)
 $ownersList = [];
+$selectedOwnerId = 0;
+$ownerPageError = null;
 if ($isAdminUser) {
-    $ownersList = $pdo->query("
-        SELECT u.id, u.ho_ten, u.so_dien_thoai,
-               (SELECT COUNT(*) FROM san_bong s LEFT JOIN cum_san c ON s.cum_san_id = c.id WHERE s.chu_san_id = u.id OR c.chu_san_id = u.id) AS total_pitches
-        FROM nguoi_dung u
-        WHERE u.vai_tro_id = 4 AND (u.trang_thai IS NULL OR u.trang_thai != 'Đã xóa')
-        ORDER BY u.id ASC
-    ")->fetchAll();
+    try {
+        $ownersList = $pdo->query("
+            SELECT u.id, u.ho_ten, u.so_dien_thoai,
+                   (SELECT COUNT(*) FROM san_bong s LEFT JOIN cum_san c ON s.cum_san_id = c.id WHERE s.chu_san_id = u.id OR c.chu_san_id = u.id) AS total_pitches
+            FROM nguoi_dung u
+            WHERE u.vai_tro_id = 4 AND (u.trang_thai IS NULL OR u.trang_thai != 'Đã xóa')
+            ORDER BY u.id ASC
+        ")->fetchAll();
+    } catch (Throwable $e) {
+        $ownerPageError = 'Lỗi tải danh sách chủ sân: ' . $e->getMessage();
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_OWNER_REV', $e->getMessage(), __FILE__, __LINE__);
+        }
+    }
 
     $selectedOwnerId = (int)($_GET['owner_id'] ?? 0);
     if ($selectedOwnerId <= 0 && !empty($ownersList)) {
@@ -57,59 +66,70 @@ $chartYear = (int)($_GET['year'] ?? date('Y'));
 if ($chartYear < 2020 || $chartYear > 2100) $chartYear = (int)date('Y');
 
 if ($selectedOwnerId > 0) {
-    $oStmt = $pdo->prepare("SELECT id, ho_ten, so_dien_thoai, email FROM nguoi_dung WHERE id = ? LIMIT 1");
-    $oStmt->execute([$selectedOwnerId]);
-    $selectedOwnerInfo = $oStmt->fetch();
+    try {
+        $oStmt = $pdo->prepare("SELECT id, ho_ten, so_dien_thoai, email FROM nguoi_dung WHERE id = ? LIMIT 1");
+        $oStmt->execute([$selectedOwnerId]);
+        $selectedOwnerInfo = $oStmt->fetch();
 
-    // 1. Danh sách sân bóng thuộc quyền quản lý của Chủ sân
-    $pStmt = $pdo->prepare("
-        SELECT s.*, c.ten_cum_san, l.ten_loai
-        FROM san_bong s
-        LEFT JOIN cum_san c ON s.cum_san_id = c.id
-        LEFT JOIN loai_san l ON s.loai_san_id = l.id
-        WHERE s.chu_san_id = ? OR c.chu_san_id = ?
-        ORDER BY s.id ASC
-    ");
-    $pStmt->execute([$selectedOwnerId, $selectedOwnerId]);
-    $ownedPitches = $pStmt->fetchAll();
+        // 1. Danh sách sân bóng thuộc quyền quản lý của Chủ sân
+        $pStmt = $pdo->prepare("
+            SELECT s.*, c.ten_cum_san, l.ten_loai
+            FROM san_bong s
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            LEFT JOIN loai_san l ON s.loai_san_id = l.id
+            WHERE s.chu_san_id = ? OR c.chu_san_id = ?
+            ORDER BY s.id ASC
+        ");
+        $pStmt->execute([$selectedOwnerId, $selectedOwnerId]);
+        $ownedPitches = $pStmt->fetchAll();
 
-    // 2. Thống kê KPI & Biểu đồ thực tế từ DB (chỉ thuộc sân của chủ sân này)
-    $kpiStats     = getRevenueKpiStats($pdo, $selectedOwnerId);
-    $initialChart = getRevenueChartSeries($pdo, $chartPeriod, $selectedOwnerId, ['year' => $chartYear]);
+        // 2. Thống kê KPI & Biểu đồ thực tế từ DB (chỉ thuộc sân của chủ sân này)
+        $kpiStats     = getRevenueKpiStats($pdo, $selectedOwnerId);
+        $initialChart = getRevenueChartSeries($pdo, $chartPeriod, $selectedOwnerId, ['year' => $chartYear]);
 
-    // 3. Danh sách khách hàng đã đặt sân của chủ sân này
-    $custStmt = $pdo->prepare("
-        SELECT u.id AS khach_id, u.ho_ten, u.so_dien_thoai, u.email,
-               COUNT(d.id) AS total_bookings,
-               SUM(CASE WHEN t.trang_thai_thanh_toan = 'Đã thanh toán đủ' AND (t.trang_thai_hoan_tien IS NULL OR t.trang_thai_hoan_tien != 'Đã hoàn tiền') AND d.trang_thai_dat != 'Đã hủy' THEN t.so_tien ELSE 0 END) AS total_spent,
-               MAX(d.ngay_dat) AS last_booking_date
-        FROM dat_san d
-        LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
-        LEFT JOIN san_bong s ON d.san_bong_id = s.id
-        LEFT JOIN cum_san c ON s.cum_san_id = c.id
-        LEFT JOIN thanh_toan t ON d.id = t.dat_san_id
-        WHERE s.chu_san_id = ? OR c.chu_san_id = ?
-        GROUP BY d.nguoi_dung_id
-        ORDER BY total_spent DESC, total_bookings DESC
-    ");
-    $custStmt->execute([$selectedOwnerId, $selectedOwnerId]);
-    $ownerCustomers = $custStmt->fetchAll();
+        // 3. Danh sách khách hàng đã đặt sân của chủ sân này (tuân thủ chặt ONLY_FULL_GROUP_BY)
+        $custStmt = $pdo->prepare("
+            SELECT d.nguoi_dung_id,
+                   MAX(u.id) AS khach_id,
+                   MAX(u.ho_ten) AS ho_ten,
+                   MAX(u.so_dien_thoai) AS so_dien_thoai,
+                   MAX(u.email) AS email,
+                   COUNT(d.id) AS total_bookings,
+                   SUM(CASE WHEN t.trang_thai_thanh_toan = 'Đã thanh toán đủ' AND (t.trang_thai_hoan_tien IS NULL OR t.trang_thai_hoan_tien != 'Đã hoàn tiền') AND d.trang_thai_dat != 'Đã hủy' THEN t.so_tien ELSE 0 END) AS total_spent,
+                   MAX(d.ngay_dat) AS last_booking_date
+            FROM dat_san d
+            LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
+            LEFT JOIN san_bong s ON d.san_bong_id = s.id
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            LEFT JOIN thanh_toan t ON d.id = t.dat_san_id
+            WHERE s.chu_san_id = ? OR c.chu_san_id = ?
+            GROUP BY d.nguoi_dung_id
+            ORDER BY total_spent DESC, total_bookings DESC
+        ");
+        $custStmt->execute([$selectedOwnerId, $selectedOwnerId]);
+        $ownerCustomers = $custStmt->fetchAll();
 
-    // 4. Lịch sử giao dịch thuộc sân của chủ sân này
-    $txStmt = $pdo->prepare("
-        SELECT t.*, d.ngay_dat, d.gio_bat_dau, d.gio_ket_thuc, d.trang_thai_dat,
-               u.ho_ten AS ten_khach, u.so_dien_thoai AS sdt_khach,
-               s.ten_san, c.ten_cum_san
-        FROM thanh_toan t
-        JOIN dat_san d ON t.dat_san_id = d.id
-        LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
-        LEFT JOIN san_bong s ON d.san_bong_id = s.id
-        LEFT JOIN cum_san c ON s.cum_san_id = c.id
-        WHERE s.chu_san_id = ? OR c.chu_san_id = ?
-        ORDER BY t.id DESC
-    ");
-    $txStmt->execute([$selectedOwnerId, $selectedOwnerId]);
-    $ownerTransactions = $txStmt->fetchAll();
+        // 4. Lịch sử giao dịch thuộc sân của chủ sân này
+        $txStmt = $pdo->prepare("
+            SELECT t.*, d.ngay_dat, d.gio_bat_dau, d.gio_ket_thuc, d.trang_thai_dat,
+                   u.ho_ten AS ten_khach, u.so_dien_thoai AS sdt_khach,
+                   s.ten_san, c.ten_cum_san
+            FROM thanh_toan t
+            JOIN dat_san d ON t.dat_san_id = d.id
+            LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
+            LEFT JOIN san_bong s ON d.san_bong_id = s.id
+            LEFT JOIN cum_san c ON s.cum_san_id = c.id
+            WHERE s.chu_san_id = ? OR c.chu_san_id = ?
+            ORDER BY t.id DESC
+        ");
+        $txStmt->execute([$selectedOwnerId, $selectedOwnerId]);
+        $ownerTransactions = $txStmt->fetchAll();
+    } catch (Throwable $e) {
+        $ownerPageError = 'Lỗi tải dữ liệu doanh thu chủ sân: ' . $e->getMessage();
+        if (function_exists('bongdaLogError')) {
+            bongdaLogError('SQL_OWNER_REV', $e->getMessage(), __FILE__, __LINE__);
+        }
+    }
 }
 
 $exportOwnerUrl = BASE_URL . '/admin/export_revenue.php' . ($isAdminUser && $selectedOwnerId > 0 ? '?owner_id=' . $selectedOwnerId : '');
@@ -153,6 +173,12 @@ require_once __DIR__ . '/header.php';
         <?php endif; ?>
     </div>
 </div>
+
+<?php if (!empty($ownerPageError)): ?>
+    <div class="alert alert-warning border-0 shadow-sm rounded-3 mb-4">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i> <?php echo e($ownerPageError); ?>
+    </div>
+<?php endif; ?>
 
 <?php if ($isAdminUser && empty($ownersList)): ?>
     <div class="alert alert-info border-0 shadow-sm rounded-4 p-4 mb-4">

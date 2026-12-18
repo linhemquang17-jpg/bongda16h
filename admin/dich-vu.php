@@ -82,7 +82,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$services = $pdo->query("SELECT * FROM dich_vu ORDER BY id ASC")->fetchAll();
+$services = [];
+try {
+    $services = $pdo->query("SELECT * FROM dich_vu ORDER BY id ASC")->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_DICH_VU', $e->getMessage(), __FILE__, __LINE__);
+    }
+}
 
 require_once __DIR__ . '/header.php';
 ?>

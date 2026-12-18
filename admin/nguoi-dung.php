@@ -169,11 +169,30 @@ if (!in_array($viewMode, ['active', 'deleted'], true)) {
     $viewMode = 'active';
 }
 
-// Thống kê số lượng tài khoản & khách hàng chính xác
-$statTotalActive = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai != 'Đã xóa'")->fetchColumn();
-$statCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id = 3 AND trang_thai != 'Đã xóa'")->fetchColumn();
-$statStaffAdmin  = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id IN (1, 2) AND trang_thai != 'Đã xóa'")->fetchColumn();
-$statDeleted     = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai = 'Đã xóa'")->fetchColumn();
+// Thống kê số lượng tài khoản & khách hàng chính xác (an toàn chống lỗi HTTP 500)
+$statTotalActive = 0;
+$statCustomers   = 0;
+$statStaffAdmin  = 0;
+$statDeleted     = 0;
+$users           = [];
+$roles           = [];
+$userPageWarning = null;
+
+try {
+    $statTotalActive = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai IS NULL OR trang_thai != 'Đã xóa'")->fetchColumn();
+    $statCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id = 3 AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')")->fetchColumn();
+    $statStaffAdmin  = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id IN (1, 2) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')")->fetchColumn();
+    $statDeleted     = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE trang_thai = 'Đã xóa'")->fetchColumn();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_USERS', $e->getMessage(), __FILE__, __LINE__);
+    }
+    try {
+        $statTotalActive = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung")->fetchColumn();
+        $statCustomers   = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id = 3")->fetchColumn();
+        $statStaffAdmin  = (int)$pdo->query("SELECT COUNT(*) FROM nguoi_dung WHERE vai_tro_id IN (1, 2)")->fetchColumn();
+    } catch (Throwable $e2) {}
+}
 
 $conditions = [];
 $params     = [];
@@ -204,31 +223,42 @@ if ($kw !== '') {
 
 $whereSql = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
 
-// Lấy danh sách người dùng kèm tổng đơn đặt sân
-$listSql = "
-    SELECT u.*, r.ten_vai_tro, COUNT(d.id) as total_bookings
-    FROM nguoi_dung u
-    LEFT JOIN vai_tro r ON u.vai_tro_id = r.id
-    LEFT JOIN dat_san d ON u.id = d.nguoi_dung_id
-    {$whereSql}
-    GROUP BY u.id
-    ORDER BY u.id ASC
-";
-$listStmt = $pdo->prepare($listSql);
-$listStmt->execute($params);
-$users = $listStmt->fetchAll();
+// Lấy danh sách người dùng kèm tổng đơn đặt sân (dùng scalar subquery tuân thủ chặt ONLY_FULL_GROUP_BY)
+try {
+    $listSql = "
+        SELECT u.*,
+               r.ten_vai_tro,
+               (SELECT COUNT(*) FROM dat_san d WHERE d.nguoi_dung_id = u.id) AS total_bookings
+        FROM nguoi_dung u
+        LEFT JOIN vai_tro r ON u.vai_tro_id = r.id
+        {$whereSql}
+        ORDER BY u.id ASC
+    ";
+    $listStmt = $pdo->prepare($listSql);
+    $listStmt->execute($params);
+    $users = $listStmt->fetchAll();
 
-// Bổ sung số đơn đang hoạt động cho các tài khoản đang hiển thị
-foreach ($users as &$usr) {
-    $usr['active_bookings'] = 0;
-    if (($usr['trang_thai'] ?? 'Hoạt động') !== 'Đã xóa' && (int)$usr['total_bookings'] > 0) {
-        $sum = getUserBookingSummary($pdo, (int)$usr['id']);
-        $usr['active_bookings'] = $sum['active_count'];
+    // Bổ sung số đơn đang hoạt động cho các tài khoản đang hiển thị
+    foreach ($users as &$usr) {
+        $usr['active_bookings'] = 0;
+        if (($usr['trang_thai'] ?? 'Hoạt động') !== 'Đã xóa' && (int)$usr['total_bookings'] > 0) {
+            $sum = getUserBookingSummary($pdo, (int)$usr['id']);
+            $usr['active_bookings'] = $sum['active_count'];
+        }
+    }
+    unset($usr);
+} catch (Throwable $e) {
+    $userPageWarning = 'Lỗi tải danh sách người dùng: ' . $e->getMessage();
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_USERS', $e->getMessage(), __FILE__, __LINE__);
     }
 }
-unset($usr);
 
-$roles = $pdo->query("SELECT * FROM vai_tro ORDER BY id ASC")->fetchAll();
+try {
+    $roles = $pdo->query("SELECT * FROM vai_tro ORDER BY id ASC")->fetchAll();
+} catch (Throwable $e) {
+    $roles = [];
+}
 
 require_once __DIR__ . '/header.php';
 ?>
@@ -250,6 +280,12 @@ require_once __DIR__ . '/header.php';
         </button>
     </div>
 </div>
+
+<?php if (!empty($userPageWarning)): ?>
+    <div class="alert alert-warning border-0 shadow-sm rounded-3 mb-4">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i> <?php echo e($userPageWarning); ?>
+    </div>
+<?php endif; ?>
 
 <!-- THỐNG KÊ NHANH -->
 <div class="row g-3 mb-4">
