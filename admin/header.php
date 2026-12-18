@@ -3,10 +3,18 @@
  * Header giao diện Quản trị Admin
  * Dự án: BongDa16h
  */
-require_once __DIR__ . '/auth_check.php';
+if (!function_exists('isStaffOrAdmin')) {
+    require_once __DIR__ . '/../config/database.php';
+    require_once __DIR__ . '/../includes/functions.php';
+    require_once __DIR__ . '/../includes/auth.php';
+}
+if (!isStaffOrAdmin() && !isOwner()) {
+    requireStaffOrAdmin();
+}
 
 $currentUser = getCurrentUser();
 $adminUri = $_SERVER['REQUEST_URI'];
+$isOwnerOnly = isOwner() && !isAdmin();
 
 // Đếm số yêu cầu xóa tài khoản đang chờ duyệt (an toàn, không crash nếu bảng chưa tạo)
 $pendingDeleteCount = 0;
@@ -44,14 +52,28 @@ if (isAdmin()) {
 <div class="admin-wrapper">
     <!-- SIDEBAR -->
     <aside class="admin-sidebar" id="adminSidebar">
-        <a href="<?php echo BASE_URL; ?>/admin/index.php" class="admin-brand">
+        <a href="<?php echo BASE_URL; ?>/admin/<?php echo $isOwnerOnly ? 'doanh-thu-chu-san.php' : 'index.php'; ?>" class="admin-brand">
             <span class="brand-icon" style="width:36px;height:36px;font-size:1.1rem;background:linear-gradient(135deg,#10b981,#047857);color:white;border-radius:8px;display:flex;align-items:center;justify-content:center;">
                 <i class="bi bi-shield-lock-fill"></i>
             </span>
-            <span>BongDa<span style="color:#10b981;">16h</span> Admin</span>
+            <span>BongDa<span style="color:#10b981;">16h</span> <?php echo $isOwnerOnly ? 'Chủ Sân' : 'Admin'; ?></span>
         </a>
 
         <ul class="admin-nav">
+            <?php if ($isOwnerOnly): ?>
+                <li class="admin-nav-item">
+                    <a href="<?php echo BASE_URL; ?>/admin/doanh-thu-chu-san.php" class="admin-nav-link <?php echo str_contains($adminUri, 'doanh-thu-chu-san.php') || str_contains($adminUri, 'chi-tiet-don.php') ? 'active' : ''; ?>">
+                        <i class="bi bi-graph-up-arrow"></i>
+                        <span>Doanh thu sân của tôi</span>
+                    </a>
+                </li>
+                <li class="admin-nav-item">
+                    <a href="<?php echo BASE_URL; ?>/pages/tai-khoan.php" class="admin-nav-link">
+                        <i class="bi bi-person-circle"></i>
+                        <span>Hồ sơ cá nhân</span>
+                    </a>
+                </li>
+            <?php else: ?>
             <li class="admin-nav-item">
                 <a href="<?php echo BASE_URL; ?>/admin/index.php" class="admin-nav-link <?php echo str_ends_with($adminUri, 'admin/index.php') || str_ends_with($adminUri, 'admin/') ? 'active' : ''; ?>">
                     <i class="bi bi-speedometer2"></i>
@@ -96,10 +118,18 @@ if (isAdmin()) {
             </li>
             <li class="admin-nav-item">
                 <a href="<?php echo BASE_URL; ?>/admin/thanh-toan.php" class="admin-nav-link <?php echo str_contains($adminUri, 'thanh-toan.php') ? 'active' : ''; ?>">
-                    <i class="bi bi-credit-card"></i>
-                    <span>Thanh toán & Doanh thu</span>
+                    <i class="bi bi-bar-chart-line"></i>
+                    <span>Doanh thu &amp; Hoa hồng 2%</span>
                 </a>
             </li>
+            <?php if (isAdmin()): ?>
+                <li class="admin-nav-item">
+                    <a href="<?php echo BASE_URL; ?>/admin/doanh-thu-chu-san.php" class="admin-nav-link <?php echo str_contains($adminUri, 'doanh-thu-chu-san.php') ? 'active' : ''; ?>">
+                        <i class="bi bi-shop"></i>
+                        <span>Doanh thu theo Chủ sân</span>
+                    </a>
+                </li>
+            <?php endif; ?>
             <li class="admin-nav-item">
                 <a href="<?php echo BASE_URL; ?>/admin/tim-doi.php" class="admin-nav-link <?php echo str_contains($adminUri, 'tim-doi.php') ? 'active' : ''; ?>">
                     <i class="bi bi-people-fill"></i>
@@ -128,6 +158,7 @@ if (isAdmin()) {
                         <span>Kiểm tra hệ thống</span>
                     </a>
                 </li>
+            <?php endif; ?>
             <?php endif; ?>
             <li class="admin-nav-item mt-4 pt-3 border-top border-secondary border-opacity-25">
                 <a href="<?php echo BASE_URL; ?>/index.php" target="_blank" class="admin-nav-link text-white-50">

@@ -8,10 +8,12 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/account_deletion.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
 ensureAccountDeletionSchema($pdo);
+ensureRevenueCommissionSchema($pdo);
 
 // Khởi tạo các giá trị mặc định an toàn chống lỗi HTTP 500
 $totalPitches      = 0;
@@ -47,14 +49,14 @@ try {
     $dbWarnings[] = "Lỗi thống kê trạng thái đơn: " . $e->getMessage();
 }
 
-// 3. Doanh thu đã thanh toán hợp lệ
+// 3. Doanh thu & Hoa hồng 2% thực tế từ Database (loại trừ đơn hủy & hoàn tiền)
+$totalCommission = 0.0;
+$totalOwnerNet   = 0.0;
 try {
-    $stmtRev = $pdo->query("
-        SELECT COALESCE(SUM(so_tien), 0) 
-        FROM thanh_toan 
-        WHERE trang_thai_thanh_toan IN ('Đã thanh toán đủ', 'Đã đặt cọc')
-    ");
-    $validRevenue = (float)$stmtRev->fetchColumn();
+    $revKpi          = getRevenueKpiStats($pdo);
+    $validRevenue    = (float)$revKpi['total_revenue'];
+    $totalCommission = (float)$revKpi['total_commission'];
+    $totalOwnerNet   = (float)$revKpi['total_owner_net'];
 } catch (Throwable $e) {
     $dbWarnings[] = "Lỗi bảng thanh toán: " . $e->getMessage();
 }
@@ -141,7 +143,7 @@ require_once __DIR__ . '/header.php';
             </div>
             <div>
                 <div class="stat-value text-success"><?php echo formatCurrency($validRevenue); ?></div>
-                <div class="stat-label">Doanh thu thực tế</div>
+                <div class="stat-label">Doanh thu (HH 2%: <strong class="text-warning"><?php echo formatCurrency($totalCommission); ?></strong>)</div>
             </div>
         </div>
     </div>

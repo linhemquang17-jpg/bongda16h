@@ -9,69 +9,101 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/account_deletion.php';
-require_once __DIR__ . '/auth_check.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
+
+if (!isStaffOrAdmin() && !isOwner()) {
+    requireStaffOrAdmin();
+}
 
 // Xác thực tham số ID là số nguyên dương hợp lệ
 $rawId = $_GET['id'] ?? null;
 $bookingId = filter_var($rawId, FILTER_VALIDATE_INT, ["options" => ["min_range" => 1]]);
 
 $pdo = getDBConnection();
+ensureRevenueCommissionSchema($pdo);
+$currentAdmin = getCurrentUser();
 $booking = null;
 $bookedServices = [];
 $pitchFee = 0;
 $calcTime = ['valid' => false, 'hours' => 0, 'duration_minutes' => 0, 'total' => 0];
 $dbError = null;
 
-// Xử lý cập nhật trạng thái đơn và thanh toán qua POST (Prepared Statements & Transaction)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $bookingId) {
+// Xử lý cập nhật trạng thái đơn và thanh toán qua POST (Chỉ Admin/Nhân viên, Prepared Statements & Transaction)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $bookingId && isStaffOrAdmin()) {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
         setFlash('danger', 'Yêu cầu không hợp lệ hoặc phiên làm việc đã hết hạn!');
         header('Location: ' . BASE_URL . '/admin/chi-tiet-don.php?id=' . $bookingId);
         exit;
     }
 
+    $postAction   = sanitize($_POST['action'] ?? 'update_status');
     $trangThaiDat = sanitize($_POST['trang_thai_dat'] ?? '');
     $trangThaiTT  = sanitize($_POST['trang_thai_thanh_toan'] ?? '');
     $phuongThucTT = sanitize($_POST['phuong_thuc_thanh_toan'] ?? '');
+    $refundReason = sanitize($_POST['ly_do_hoan_tien'] ?? '');
 
     $validDat = ['Chờ xác nhận', 'Đã xác nhận', 'Đã hoàn thành', 'Đã hủy'];
-    $validTT  = ['Chưa thanh toán', 'Đã đặt cọc', 'Đã thanh toán đủ'];
+    $validTT  = ['Chưa thanh toán', 'Đã đặt cọc', 'Đã thanh toán đủ', 'Đã hoàn tiền'];
     $validPT  = ['Tiền mặt', 'Chuyển khoản', 'Momo', 'VNPay'];
 
     try {
         $pdo->beginTransaction();
 
-        if (in_array($trangThaiDat, $validDat)) {
-            $stmt = $pdo->prepare("UPDATE dat_san SET trang_thai_dat = ? WHERE id = ?");
-            $stmt->execute([$trangThaiDat, $bookingId]);
-        }
-
-        if (in_array($trangThaiTT, $validTT) && in_array($phuongThucTT, $validPT)) {
-            // Kiểm tra xem đã có bản ghi thanh toán cho đơn này chưa
-            $chkPay = $pdo->prepare("SELECT id FROM thanh_toan WHERE dat_san_id = ?");
-            $chkPay->execute([$bookingId]);
-            $existingPayId = $chkPay->fetchColumn();
-
-            if ($existingPayId) {
-                $stmtPay = $pdo->prepare("
-                    UPDATE thanh_toan 
-                    SET trang_thai_thanh_toan = ?, phuong_thuc_thanh_toan = ? 
-                    WHERE dat_san_id = ?
-                ");
-                $stmtPay->execute([$trangThaiTT, $phuongThucTT, $bookingId]);
-            } else {
-                // Lấy tổng tiền đơn để khởi tạo thanh toán nếu chưa có
-                $bTongTien = (float)$pdo->query("SELECT tong_tien FROM dat_san WHERE id = {$bookingId}")->fetchColumn();
-                $stmtPay = $pdo->prepare("
-                    INSERT INTO thanh_toan (dat_san_id, phuong_thuc_thanh_toan, so_tien, trang_thai_thanh_toan)
-                    VALUES (?, ?, ?, ?)
-                ");
-                $stmtPay->execute([$bookingId, $phuongThucTT, $bTongTien, $trangThaiTT]);
+        if ($postAction === 'refund_order') {
+            $pdo->prepare("UPDATE dat_san SET trang_thai_dat = 'Đã hủy' WHERE id = ?")->execute([$bookingId]);
+            $syncRes = syncBookingPaymentAndCommission($pdo, $bookingId, [
+                'actor_id'     => (int)($currentAdmin['id'] ?? 0),
+                'force_refund' => true,
+                'reason'       => $refundReason !== '' ? $refundReason : "Admin hoàn tiền & hủy đơn #BD16H{$bookingId}"
+            ]);
+            $pdo->commit();
+            setFlash('success', "Đã hoàn tiền đơn #BD16H{$bookingId} và tự động điều chỉnh giảm doanh thu / hoa hồng 2%!");
+        } else {
+            if (in_array($trangThaiDat, $validDat, true)) {
+                $stmt = $pdo->prepare("UPDATE dat_san SET trang_thai_dat = ? WHERE id = ?");
+                $stmt->execute([$trangThaiDat, $bookingId]);
             }
-        }
 
-        $pdo->commit();
-        setFlash('success', "Cập nhật đơn đặt sân #BD16H{$bookingId} thành công!");
+            if (in_array($trangThaiTT, $validTT, true) && in_array($phuongThucTT, $validPT, true)) {
+                $chkPay = $pdo->prepare("SELECT id FROM thanh_toan WHERE dat_san_id = ?");
+                $chkPay->execute([$bookingId]);
+                $existingPayId = $chkPay->fetchColumn();
+
+                if ($existingPayId) {
+                    $stmtPay = $pdo->prepare("
+                        UPDATE thanh_toan 
+                        SET trang_thai_thanh_toan = ?, phuong_thuc_thanh_toan = ? 
+                        WHERE dat_san_id = ?
+                    ");
+                    $stmtPay->execute([$trangThaiTT, $phuongThucTT, $bookingId]);
+                } else {
+                    $bTongTienStmt = $pdo->prepare("SELECT tong_tien FROM dat_san WHERE id = ?");
+                    $bTongTienStmt->execute([$bookingId]);
+                    $bTongTien = (float)$bTongTienStmt->fetchColumn();
+                    $stmtPay = $pdo->prepare("
+                        INSERT INTO thanh_toan (dat_san_id, phuong_thuc_thanh_toan, so_tien, trang_thai_thanh_toan)
+                        VALUES (?, ?, ?, ?)
+                    ");
+                    $stmtPay->execute([$bookingId, $phuongThucTT, $bTongTien, $trangThaiTT]);
+                }
+            }
+
+            $syncRes = syncBookingPaymentAndCommission($pdo, $bookingId, [
+                'actor_id'     => (int)($currentAdmin['id'] ?? 0),
+                'force_refund' => ($trangThaiTT === 'Đã hoàn tiền'),
+                'reason'       => $refundReason !== '' ? $refundReason : "Admin cập nhật đơn #BD16H{$bookingId}"
+            ]);
+
+            $pdo->commit();
+
+            $extraMsg = '';
+            if (($syncRes['action'] ?? '') === 'COMMISSION_RECORDED') {
+                $extraMsg = ' Đã tự động ghi nhận hoa hồng 2%: ' . formatCurrency($syncRes['data']['so_tien_hoa_hong']) . ', Chủ sân nhận: ' . formatCurrency($syncRes['data']['tien_chu_san_nhan']) . '.';
+            } elseif (($syncRes['action'] ?? '') === 'COMMISSION_REVERSED') {
+                $extraMsg = ' Đã điều chỉnh hoàn/giảm doanh thu và hoa hồng 2% tương ứng.';
+            }
+            setFlash('success', "Cập nhật đơn đặt sân #BD16H{$bookingId} thành công!{$extraMsg}");
+        }
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -89,10 +121,12 @@ if ($bookingId) {
         $stmt = $pdo->prepare("
             SELECT d.*, 
                    u.ho_ten as ten_khach, u.so_dien_thoai as sdt_khach, u.email as email_khach,
-                   s.ten_san, s.gia_theo_gio,
+                   s.ten_san, s.gia_theo_gio, COALESCE(s.chu_san_id, c.chu_san_id) AS owner_id,
                    c.ten_cum_san, c.dia_chi, c.so_dien_thoai_lien_he,
                    l.ten_loai,
-                   t.phuong_thuc_thanh_toan, t.so_tien as so_tien_thanh_toan, t.trang_thai_thanh_toan, t.ngay_thanh_toan
+                   t.phuong_thuc_thanh_toan, t.so_tien as so_tien_thanh_toan, t.trang_thai_thanh_toan, t.ngay_thanh_toan,
+                   t.tien_thue_san as tt_tien_thue_san, t.ty_le_hoa_hong, t.so_tien_hoa_hong, t.tien_chu_san_nhan,
+                   t.hoa_hong_da_tinh, t.trang_thai_hoan_tien, t.so_tien_hoan, t.ngay_hoan_tien, t.ly_do_hoan_tien
             FROM dat_san d
             LEFT JOIN nguoi_dung u ON d.nguoi_dung_id = u.id
             LEFT JOIN san_bong s ON d.san_bong_id = s.id
@@ -104,6 +138,15 @@ if ($bookingId) {
         ");
         $stmt->execute([$bookingId]);
         $booking = $stmt->fetch();
+
+        // Nếu là Chủ sân, chỉ được phép xem đơn thuộc sân của mình
+        if ($booking && isOwner() && !isAdmin()) {
+            if ((int)($booking['owner_id'] ?? 0) !== (int)$currentAdmin['id']) {
+                setFlash('danger', 'Bạn không có quyền xem đơn đặt sân thuộc sân khác!');
+                header('Location: ' . BASE_URL . '/admin/doanh-thu-chu-san.php');
+                exit;
+            }
+        }
 
         if ($booking) {
             // Lấy danh sách dịch vụ kèm theo an toàn (không crash nếu bảng chưa tồn tại)
@@ -288,6 +331,50 @@ require_once __DIR__ . '/header.php';
                         </tfoot>
                     </table>
                 </div>
+
+                <!-- PHÂN BỔ DOANH THU & HOA HỒNG 2% -->
+                <?php
+                    $commRate = (float)($booking['ty_le_hoa_hong'] ?? WEBSITE_COMMISSION_RATE);
+                    $commAmount = (float)($booking['so_tien_hoa_hong'] ?? 0);
+                    $ownerNet = (float)($booking['tien_chu_san_nhan'] ?? 0);
+                    $isPaidComm = ((int)($booking['hoa_hong_da_tinh'] ?? 0) === 1);
+                    $isRefunded = (($booking['trang_thai_hoan_tien'] ?? 'Không') === 'Đã hoàn tiền' || ($booking['trang_thai_thanh_toan'] ?? '') === 'Đã hoàn tiền');
+                ?>
+                <div class="p-3 rounded-3 border bg-light mt-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold text-navy mb-0"><i class="bi bi-pie-chart-fill text-warning me-1"></i> Phân Bổ Doanh Thu &amp; Hoa Hồng (<?php echo number_format($commRate, 0); ?>%)</h6>
+                        <?php if ($isRefunded): ?>
+                            <span class="badge bg-dark">Đã hoàn tiền (Hoa hồng = 0 đ)</span>
+                        <?php elseif ($isPaidComm): ?>
+                            <span class="badge bg-success">Đã ghi nhận doanh thu &amp; hoa hồng</span>
+                        <?php else: ?>
+                            <span class="badge bg-secondary">Chưa tính hoa hồng (Chờ thanh toán đủ)</span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="row g-2 small">
+                        <div class="col-md-4">
+                            <div class="p-2 bg-white rounded border">
+                                <span class="text-muted d-block">Tổng tiền khách thanh toán</span>
+                                <strong class="text-primary fs-6"><?php echo formatCurrency($booking['tong_tien']); ?></strong>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-2 bg-white rounded border">
+                                <span class="text-muted d-block">Hoa hồng website (<?php echo number_format($commRate, 0); ?>%)</span>
+                                <strong class="text-warning fs-6"><?php echo formatCurrency($commAmount); ?></strong>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-2 bg-white rounded border">
+                                <span class="text-muted d-block">Chủ sân thực nhận (98%)</span>
+                                <strong class="text-success fs-6"><?php echo formatCurrency($ownerNet); ?></strong>
+                            </div>
+                        </div>
+                    </div>
+                    <?php if ($isRefunded && !empty($booking['ly_do_hoan_tien'])): ?>
+                        <div class="small text-danger mt-2"><i class="bi bi-arrow-return-left me-1"></i> Lý do hoàn tiền: <?php echo e($booking['ly_do_hoan_tien']); ?></div>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
     </div>
@@ -324,14 +411,16 @@ require_once __DIR__ . '/header.php';
             </div>
         </div>
 
-        <!-- Form cập nhật trạng thái đơn & thanh toán -->
-        <div class="admin-card">
+        <!-- Form cập nhật trạng thái đơn & thanh toán (chỉ hiển thị cho Admin / Nhân viên) -->
+        <?php if (isStaffOrAdmin()): ?>
+        <div class="admin-card mb-4">
             <div class="admin-card-header">
                 <span><i class="bi bi-sliders text-warning me-2"></i> Cập Nhật Trạng Thái</span>
             </div>
             <div class="admin-card-body">
                 <form method="POST">
                     <?php echo getCsrfField(); ?>
+                    <input type="hidden" name="action" value="update_status">
 
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Trạng thái đơn đặt sân</label>
@@ -348,7 +437,8 @@ require_once __DIR__ . '/header.php';
                         <select name="trang_thai_thanh_toan" class="form-select">
                             <option value="Chưa thanh toán" <?php echo ($booking['trang_thai_thanh_toan'] ?? '') === 'Chưa thanh toán' ? 'selected' : ''; ?>>Chưa thanh toán</option>
                             <option value="Đã đặt cọc" <?php echo ($booking['trang_thai_thanh_toan'] ?? '') === 'Đã đặt cọc' ? 'selected' : ''; ?>>Đã đặt cọc</option>
-                            <option value="Đã thanh toán đủ" <?php echo ($booking['trang_thai_thanh_toan'] ?? '') === 'Đã thanh toán đủ' ? 'selected' : ''; ?>>Đã thanh toán đủ</option>
+                            <option value="Đã thanh toán đủ" <?php echo ($booking['trang_thai_thanh_toan'] ?? '') === 'Đã thanh toán đủ' ? 'selected' : ''; ?>>Đã thanh toán đủ (Tự tính HH 2%)</option>
+                            <option value="Đã hoàn tiền" <?php echo ($booking['trang_thai_thanh_toan'] ?? '') === 'Đã hoàn tiền' ? 'selected' : ''; ?>>Đã hoàn tiền</option>
                         </select>
                     </div>
 
@@ -366,8 +456,24 @@ require_once __DIR__ . '/header.php';
                         <i class="bi bi-save me-1"></i> Lưu Cập Nhật
                     </button>
                 </form>
+
+                <?php if (($booking['trang_thai_thanh_toan'] ?? '') === 'Đã thanh toán đủ' && !$isRefunded): ?>
+                    <hr class="my-3">
+                    <form method="POST" onsubmit="return confirm('Xác nhận hoàn tiền và hủy đơn #BD16H<?php echo (int)$booking['id']; ?>? Doanh thu và hoa hồng 2% của đơn này sẽ được điều chỉnh giảm ngay lập tức.');">
+                        <?php echo getCsrfField(); ?>
+                        <input type="hidden" name="action" value="refund_order">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold text-danger">Hoàn tiền &amp; hủy đơn đã thanh toán</label>
+                            <input type="text" name="ly_do_hoan_tien" class="form-control form-control-sm" placeholder="Nhập lý do hoàn tiền..." required>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                            <i class="bi bi-arrow-return-left me-1"></i> Hoàn tiền &amp; điều chỉnh hoa hồng
+                        </button>
+                    </form>
+                <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 </div>
 

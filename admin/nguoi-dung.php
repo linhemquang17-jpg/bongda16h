@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/account_deletion.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 require_once __DIR__ . '/auth_check.php';
 
 // Chỉ quản trị viên cấp cao nhất (vai_tro_id = 1) mới được quản lý tài khoản
@@ -16,6 +17,7 @@ requireAdmin();
 $pdo = getDBConnection();
 $currentUser = getCurrentUser();
 ensureAccountDeletionSchema($pdo);
+ensureRevenueCommissionSchema($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -400,6 +402,7 @@ require_once __DIR__ . '/header.php';
                             $badgeClass = 'bg-secondary';
                             if ($u['vai_tro_id'] == 1) $badgeClass = 'bg-danger';
                             elseif ($u['vai_tro_id'] == 2) $badgeClass = 'bg-primary';
+                            elseif ($u['vai_tro_id'] == 4) $badgeClass = 'bg-warning text-dark';
                             else $badgeClass = 'bg-success';
                             ?>
                             <span class="badge <?php echo $badgeClass; ?>"><?php echo e($u['ten_vai_tro'] ?? 'Khách hàng'); ?></span>

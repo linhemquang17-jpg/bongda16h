@@ -85,32 +85,49 @@ require_once __DIR__ . '/includes/header.php';
 <div class="container">
     <div class="search-box-card">
         <form action="<?php echo BASE_URL; ?>/pages/san-bong.php" method="GET" class="row g-3 align-items-end">
-            <div class="col-lg-4 col-md-6">
-                <label class="form-label fw-bold text-secondary small"><i class="bi bi-search me-1"></i> Tìm kiếm sân hoặc địa chỉ</label>
-                <input type="text" name="keyword" class="form-control form-control-lg fs-6" placeholder="Nhập tên sân, đường phố...">
-            </div>
             <div class="col-lg-3 col-md-6">
-                <label class="form-label fw-bold text-secondary small"><i class="bi bi-geo-alt me-1"></i> Cụm sân</label>
-                <select name="cum_san_id" class="form-select form-select-lg fs-6">
-                    <option value="">-- Tất cả cụm sân --</option>
-                    <?php foreach ($cumSanList as $cum): ?>
-                        <option value="<?php echo (int)$cum['id']; ?>"><?php echo e($cum['ten_cum_san']); ?></option>
+                <label class="form-label fw-bold text-secondary small"><i class="bi bi-search me-1"></i> Tên sân / Địa chỉ</label>
+                <input type="text" name="keyword" class="form-control" placeholder="Tên sân, đường phố, cụm sân...">
+            </div>
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label fw-bold text-secondary small"><i class="bi bi-geo-alt me-1"></i> Khu vực / Tỉnh thành</label>
+                <input type="text" name="khu_vuc" class="form-control" list="areaSuggestionsHome" placeholder="Tất cả khu vực...">
+                <datalist id="areaSuggestionsHome">
+                    <?php
+                    $homeAreas = [];
+                    foreach ($cumSanList as $cum) {
+                        if (!empty($cum['tinh_thanh'])) $homeAreas[$cum['tinh_thanh']] = true;
+                        if (!empty($cum['khu_vuc'])) $homeAreas[$cum['khu_vuc']] = true;
+                        if (!empty($cum['ten_cum_san'])) $homeAreas[$cum['ten_cum_san']] = true;
+                    }
+                    foreach (array_keys($homeAreas) as $areaOpt): ?>
+                        <option value="<?php echo e($areaOpt); ?>"></option>
                     <?php endforeach; ?>
-                </select>
+                </datalist>
             </div>
-            <div class="col-lg-3 col-md-6">
+            <div class="col-lg-2 col-md-4">
                 <label class="form-label fw-bold text-secondary small"><i class="bi bi-people me-1"></i> Loại sân</label>
-                <select name="loai_san_id" class="form-select form-select-lg fs-6">
-                    <option value="">-- Tất cả loại sân --</option>
+                <select name="loai_san_id" class="form-select">
+                    <option value="">-- Tất cả --</option>
                     <?php foreach ($loaiSanList as $loai): ?>
                         <option value="<?php echo (int)$loai['id']; ?>"><?php echo e($loai['ten_loai']); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-lg-2 col-md-6">
-                <button type="submit" class="btn btn-primary-pitch btn-lg w-100 fs-6">
-                    <i class="bi bi-search me-1"></i> Tìm kiếm
-                </button>
+            <div class="col-lg-2 col-md-4">
+                <label class="form-label fw-bold text-secondary small"><i class="bi bi-calendar-event me-1"></i> Ngày đá</label>
+                <input type="date" name="ngay_dat" class="form-control" value="<?php echo date('Y-m-d'); ?>" min="<?php echo date('Y-m-d'); ?>">
+            </div>
+            <div class="col-lg-3 col-md-4">
+                <label class="form-label fw-bold text-secondary small"><i class="bi bi-clock me-1"></i> Khung giờ muốn đặt</label>
+                <div class="input-group">
+                    <input type="time" name="gio_bat_dau" class="form-control" value="" title="Giờ bắt đầu">
+                    <span class="input-group-text px-2">-</span>
+                    <input type="time" name="gio_ket_thuc" class="form-control" value="" title="Giờ kết thúc">
+                    <button type="submit" class="btn btn-primary-pitch px-3" title="Tìm kiếm toàn hệ thống">
+                        <i class="bi bi-search"></i>
+                    </button>
+                </div>
             </div>
         </form>
     </div>

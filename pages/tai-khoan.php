@@ -91,6 +91,10 @@ require_once __DIR__ . '/../includes/header.php';
                     <a href="<?php echo BASE_URL; ?>/admin/index.php" class="list-group-item list-group-item-action py-3 text-primary fw-semibold">
                         <i class="bi bi-speedometer2 me-2"></i> Quản trị hệ thống
                     </a>
+                <?php elseif (isOwner()): ?>
+                    <a href="<?php echo BASE_URL; ?>/admin/doanh-thu-chu-san.php" class="list-group-item list-group-item-action py-3 text-success fw-semibold">
+                        <i class="bi bi-graph-up-arrow me-2"></i> Doanh thu sân của tôi
+                    </a>
                 <?php endif; ?>
                 <a href="<?php echo BASE_URL; ?>/pages/dang-xuat.php" class="list-group-item list-group-item-action py-3 text-danger">
                     <i class="bi bi-box-arrow-right me-2"></i> Đăng xuất

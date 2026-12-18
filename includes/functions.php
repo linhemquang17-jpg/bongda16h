@@ -335,17 +335,33 @@ function getGoogleMapUrl($cumSan) {
 }
 
 /**
+ * Chuẩn hóa chuỗi giờ sang định dạng HH:MM:SS để so sánh chính xác trong Database
+ */
+function normalizeSqlTime($timeStr) {
+    $t = trim((string)$timeStr);
+    if (preg_match('/^\d{2}:\d{2}$/', $t)) {
+        return $t . ':00';
+    }
+    return $t;
+}
+
+/**
  * Kiểm tra xung đột lịch đặt sân (backend validation)
+ * Kiểm tra cả trường hợp trùng toàn phần lẫn trùng một phần thời gian: (StartA < EndB) AND (EndA > StartB)
+ * @param bool $forUpdate Khóa dòng (FOR UPDATE) khi đang ở trong Transaction MySQL để chống đặt trùng đồng thời
  * @return bool True nếu sân còn trống, False nếu bị trùng lịch
  */
-function checkPitchAvailability($sanBongId, $date, $startTime, $endTime, $pdo = null, $excludeBookingId = null) {
+function checkPitchAvailability($sanBongId, $date, $startTime, $endTime, $pdo = null, $excludeBookingId = null, $forUpdate = false) {
     if (!$pdo) {
         $pdo = getDBConnection();
     }
 
+    $startNorm = normalizeSqlTime($startTime);
+    $endNorm   = normalizeSqlTime($endTime);
+
     // Điều kiện xung đột hai khoảng thời gian (StartA < EndB) AND (EndA > StartB)
     $sql = "
-        SELECT COUNT(*) 
+        SELECT id 
         FROM dat_san 
         WHERE san_bong_id = :san_id 
           AND ngay_dat = :ngay_dat 
@@ -354,22 +370,27 @@ function checkPitchAvailability($sanBongId, $date, $startTime, $endTime, $pdo = 
     ";
 
     $params = [
-        ':san_id'      => $sanBongId,
-        ':ngay_dat'    => $date,
-        ':gio_bat_dau' => $startTime,
-        ':gio_ket_thuc'=> $endTime
+        ':san_id'       => (int)$sanBongId,
+        ':ngay_dat'     => $date,
+        ':gio_bat_dau'  => $startNorm,
+        ':gio_ket_thuc' => $endNorm
     ];
 
     if ($excludeBookingId !== null) {
         $sql .= " AND id != :exclude_id";
-        $params[':exclude_id'] = $excludeBookingId;
+        $params[':exclude_id'] = (int)$excludeBookingId;
+    }
+
+    $sql .= " LIMIT 1";
+    if ($forUpdate && $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+        $sql .= " FOR UPDATE";
     }
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
-    $count = (int)$stmt->fetchColumn();
+    $conflictId = $stmt->fetchColumn();
 
-    return ($count === 0);
+    return ($conflictId === false);
 }
 
 /**
@@ -447,12 +468,23 @@ function renderBookingStatusBadge($status) {
  */
 function renderPaymentStatusBadge($status) {
     $badges = [
-        'Chưa thanh toán' => 'bg-danger text-white',
-        'Đã đặt cọc'      => 'bg-info text-dark',
-        'Đã thanh toán đủ'=> 'bg-success text-white'
+        'Chưa thanh toán'  => 'bg-danger text-white',
+        'Đã đặt cọc'       => 'bg-info text-dark',
+        'Đã thanh toán đủ' => 'bg-success text-white',
+        'Đã hoàn tiền'     => 'bg-secondary text-white'
     ];
     $cls = $badges[$status] ?? 'bg-secondary text-white';
     return '<span class="badge ' . $cls . ' px-2 py-1">' . e($status) . '</span>';
+}
+
+/**
+ * Render Badge trạng thái hoàn tiền
+ */
+function renderRefundStatusBadge($status) {
+    if ($status === 'Đã hoàn tiền') {
+        return '<span class="badge bg-dark text-white px-2 py-1"><i class="bi bi-arrow-return-left me-1"></i>Đã hoàn tiền</span>';
+    }
+    return '<span class="badge bg-light text-muted border px-2 py-1">Không</span>';
 }
 
 /**

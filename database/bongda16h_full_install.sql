@@ -265,8 +265,18 @@ CREATE TABLE IF NOT EXISTS `thanh_toan` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `dat_san_id` int(11) NOT NULL,
   `phuong_thuc_thanh_toan` enum('Tiền mặt','Chuyển khoản','Momo','VNPay') NOT NULL,
-  `so_tien` decimal(10,2) NOT NULL,
-  `trang_thai_thanh_toan` enum('Chưa thanh toán','Đã đặt cọc','Đã thanh toán đủ') NOT NULL DEFAULT 'Chưa thanh toán',
+  `so_tien` decimal(12,2) NOT NULL,
+  `tien_thue_san` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `ty_le_hoa_hong` decimal(5,2) NOT NULL DEFAULT 2.00,
+  `so_tien_hoa_hong` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `tien_chu_san_nhan` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `hoa_hong_da_tinh` tinyint(1) NOT NULL DEFAULT 0,
+  `thoi_gian_tinh_hoa_hong` timestamp NULL DEFAULT NULL,
+  `trang_thai_thanh_toan` enum('Chưa thanh toán','Đã đặt cọc','Đã thanh toán đủ','Đã hoàn tiền') NOT NULL DEFAULT 'Chưa thanh toán',
+  `trang_thai_hoan_tien` enum('Không','Đã hoàn tiền') NOT NULL DEFAULT 'Không',
+  `so_tien_hoan` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `ngay_hoan_tien` timestamp NULL DEFAULT NULL,
+  `ly_do_hoan_tien` varchar(255) DEFAULT NULL,
   `ngay_thanh_toan` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `dat_san_id` (`dat_san_id`)
@@ -279,7 +289,7 @@ CREATE TABLE IF NOT EXISTS `thanh_toan` (
 
 LOCK TABLES `thanh_toan` WRITE;
 /*!40000 ALTER TABLE `thanh_toan` DISABLE KEYS */;
-INSERT IGNORE INTO `thanh_toan` VALUES (1,1,'Chuyển khoản',395000.00,'Đã thanh toán đủ','2026-10-15 15:23:50');
+INSERT IGNORE INTO `thanh_toan` (`id`, `dat_san_id`, `phuong_thuc_thanh_toan`, `so_tien`, `trang_thai_thanh_toan`, `ngay_thanh_toan`) VALUES (1,1,'Chuyển khoản',395000.00,'Đã thanh toán đủ','2026-10-15 15:23:50');
 /*!40000 ALTER TABLE `thanh_toan` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -303,7 +313,7 @@ CREATE TABLE IF NOT EXISTS `vai_tro` (
 
 LOCK TABLES `vai_tro` WRITE;
 /*!40000 ALTER TABLE `vai_tro` DISABLE KEYS */;
-INSERT IGNORE INTO `vai_tro` VALUES (1,'Admin'),(2,'Nhân viên'),(3,'Khách hàng');
+INSERT IGNORE INTO `vai_tro` VALUES (1,'Admin'),(2,'Nhân viên'),(3,'Khách hàng'),(4,'Chủ sân');
 /*!40000 ALTER TABLE `vai_tro` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
@@ -393,6 +403,31 @@ CREATE TABLE IF NOT EXISTS `yeu_cau_xoa_tai_khoan` (
   KEY `idx_ycx_nguoi_dung` (`nguoi_dung_id`),
   KEY `idx_ycx_trang_thai` (`trang_thai`),
   CONSTRAINT `fk_ycx_nguoi_dung` FOREIGN KEY (`nguoi_dung_id`) REFERENCES `nguoi_dung` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- BANG 13: LICH SU GIAO DICH & DOI SOAT HOA HONG 2%
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS `lich_su_giao_dich` (
+  `id` INT(11) NOT NULL AUTO_INCREMENT,
+  `dat_san_id` INT(11) NOT NULL,
+  `thanh_toan_id` INT(11) DEFAULT NULL,
+  `san_bong_id` INT(11) DEFAULT NULL,
+  `chu_san_id` INT(11) DEFAULT NULL,
+  `loai_giao_dich` ENUM('THANH_TOAN','HOAN_TIEN','HUY_DON','DIEU_CHINH') NOT NULL DEFAULT 'THANH_TOAN',
+  `tong_tien` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `tien_thue_san` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `ty_le_hoa_hong` DECIMAL(5,2) NOT NULL DEFAULT 2.00,
+  `so_tien_hoa_hong` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `tien_chu_san_nhan` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `ghi_chu` VARCHAR(255) DEFAULT NULL,
+  `nguoi_thuc_hien_id` INT(11) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_lsgd_dat_san` (`dat_san_id`),
+  KEY `idx_lsgd_chu_san` (`chu_san_id`),
+  KEY `idx_lsgd_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

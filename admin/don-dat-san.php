@@ -8,9 +8,12 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/account_deletion.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
+ensureRevenueCommissionSchema($pdo);
+$currentAdmin = getCurrentUser();
 
 // Xử lý cập nhật nhanh trạng thái qua POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'quick_update') {
@@ -25,21 +28,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     $newPayStatus  = sanitize($_POST['trang_thai_thanh_toan'] ?? '');
 
     $validStatuses = ['Chờ xác nhận', 'Đã xác nhận', 'Đã hoàn thành', 'Đã hủy'];
-    $validPayStatuses = ['Chưa thanh toán', 'Đã đặt cọc', 'Đã thanh toán đủ'];
+    $validPayStatuses = ['Chưa thanh toán', 'Đã đặt cọc', 'Đã thanh toán đủ', 'Đã hoàn tiền'];
 
     try {
-        if ($bId > 0 && in_array($newStatus, $validStatuses)) {
+        $pdo->beginTransaction();
+
+        if ($bId > 0 && in_array($newStatus, $validStatuses, true)) {
             $stmt = $pdo->prepare("UPDATE dat_san SET trang_thai_dat = ? WHERE id = ?");
             $stmt->execute([$newStatus, $bId]);
         }
 
-        if ($bId > 0 && in_array($newPayStatus, $validPayStatuses)) {
+        if ($bId > 0 && in_array($newPayStatus, $validPayStatuses, true)) {
             $stmtPay = $pdo->prepare("UPDATE thanh_toan SET trang_thai_thanh_toan = ? WHERE dat_san_id = ?");
             $stmtPay->execute([$newPayStatus, $bId]);
         }
 
-        setFlash('success', "Cập nhật đơn #BD16H{$bId} thành công!");
+        if ($bId > 0) {
+            syncBookingPaymentAndCommission($pdo, $bId, [
+                'actor_id'     => (int)($currentAdmin['id'] ?? 0),
+                'force_refund' => ($newPayStatus === 'Đã hoàn tiền'),
+                'reason'       => "Admin cập nhật trạng thái đơn #BD16H{$bId}"
+            ]);
+        }
+
+        $pdo->commit();
+        setFlash('success', "Cập nhật đơn #BD16H{$bId} và đồng bộ doanh thu/hoa hồng thành công!");
     } catch (Exception $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         setFlash('danger', 'Lỗi cập nhật: ' . $e->getMessage());
     }
 

@@ -6,6 +6,8 @@
  */
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
@@ -127,12 +129,12 @@ try {
             $message = 'Cụm sân đóng cửa lúc 23:30 đêm!';
         }
 
-        // Kiểm tra xung đột lịch đặt sân (trùng giờ) nếu ngày đặt đã được chọn
+        // Kiểm tra xung đột lịch đặt sân (trùng toàn phần hoặc trùng một phần thời gian) nếu ngày đặt đã được chọn
         if ($isValid && !empty($ngayDat)) {
             $isAvailable = checkPitchAvailability($sanBongId, $ngayDat, $gioBatDau, $gioKetThuc, $pdo);
             if (!$isAvailable) {
                 $isValid = false;
-                $message = "Khung giờ {$gioBatDau} - {$gioKetThuc} đã có người đặt trước! Vui lòng chọn khung giờ khác.";
+                $message = "KHUNG GIỜ NÀY ĐÃ CÓ NGƯỜI ĐẶT! VUI LÒNG CHỌN KHUNG GIỜ KHÁC.";
             }
         }
     }

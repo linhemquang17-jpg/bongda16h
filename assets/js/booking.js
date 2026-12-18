@@ -14,6 +14,63 @@ document.addEventListener('DOMContentLoaded', function () {
     const bookedSlotsList        = document.getElementById('bookedSlotsList');
     const timeConflictNotice     = document.getElementById('timeConflictNotice');
     const submitBookingBtn       = document.getElementById('submitBookingBtn');
+    const bookingForm            = document.getElementById('bookingForm');
+
+    // Phần tử hiển thị thông tin sân đang chọn
+    const selectedPitchPreview   = document.getElementById('selectedPitchPreview');
+    const previewPitchImg        = document.getElementById('previewPitchImg');
+    const previewPitchName       = document.getElementById('previewPitchName');
+    const previewPitchType       = document.getElementById('previewPitchType');
+    const previewPitchAddress    = document.getElementById('previewPitchAddress');
+    const previewPitchRate       = document.getElementById('previewPitchRate');
+    const previewPitchHours      = document.getElementById('previewPitchHours');
+
+    let loadedBookedSlots = [];
+    let isSlotConflicted  = false;
+    const CONFLICT_MESSAGE = 'KHUNG GIỜ NÀY ĐÃ CÓ NGƯỜI ĐẶT! VUI LÒNG CHỌN KHUNG GIỜ KHÁC.';
+
+    function updateSelectedPitchPreview() {
+        if (!pitchSelect || !selectedPitchPreview) return;
+        const opt = pitchSelect.options[pitchSelect.selectedIndex];
+        if (!opt || !opt.value) {
+            selectedPitchPreview.classList.add('d-none');
+            return;
+        }
+        if (previewPitchImg) previewPitchImg.src = opt.getAttribute('data-image') || '';
+        if (previewPitchName) previewPitchName.textContent = opt.getAttribute('data-name') || opt.textContent;
+        if (previewPitchType) previewPitchType.textContent = opt.getAttribute('data-type') || 'Sân bóng';
+        if (previewPitchAddress) {
+            const cName = opt.getAttribute('data-complex') || '';
+            const addr = opt.getAttribute('data-address') || '';
+            previewPitchAddress.innerHTML = `<i class="bi bi-geo-alt-fill text-danger me-1"></i>${cName ? '<strong>' + cName + '</strong> - ' : ''}${addr}`;
+        }
+        if (previewPitchRate) {
+            previewPitchRate.textContent = formatVND(parseFloat(opt.getAttribute('data-price')) || 0) + ' / giờ';
+        }
+        if (previewPitchHours) {
+            previewPitchHours.textContent = opt.getAttribute('data-hours') || '05:00 - 23:30';
+        }
+        selectedPitchPreview.classList.remove('d-none');
+    }
+
+    function timeToMinutes(hhmm) {
+        if (!hhmm) return null;
+        const parts = hhmm.substring(0, 5).split(':').map(Number);
+        if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) return null;
+        return parts[0] * 60 + parts[1];
+    }
+
+    function hasLocalSlotOverlap(startVal, endVal) {
+        const sMin = timeToMinutes(startVal);
+        const eMin = timeToMinutes(endVal);
+        if (sMin === null || eMin === null || eMin <= sMin) return false;
+        return loadedBookedSlots.some(slot => {
+            const bStart = timeToMinutes(slot.gio_bat_dau);
+            const bEnd   = timeToMinutes(slot.gio_ket_thuc);
+            if (bStart === null || bEnd === null) return false;
+            return (bStart < eMin && bEnd > sMin);
+        });
+    }
 
     // Các phần tử hiển thị bảng tóm tắt chi phí
     const displayPitchPrice      = document.getElementById('displayPitchPrice');
@@ -91,11 +148,21 @@ document.addEventListener('DOMContentLoaded', function () {
                     displayPitchDuration.innerText = `(${Number(hours.toFixed(2))} giờ / ${diffMinutes} phút)`;
                 }
 
-                if (timeConflictNotice) {
-                    timeConflictNotice.classList.add('d-none');
-                    timeConflictNotice.innerHTML = '';
+                if (hasLocalSlotOverlap(startVal, endVal)) {
+                    isSlotConflicted = true;
+                    if (timeConflictNotice) {
+                        timeConflictNotice.classList.remove('d-none');
+                        timeConflictNotice.innerHTML = `<i class="bi bi-exclamation-octagon-fill me-2"></i><strong>${CONFLICT_MESSAGE}</strong>`;
+                    }
+                    if (submitBookingBtn) submitBookingBtn.disabled = true;
+                } else {
+                    isSlotConflicted = false;
+                    if (timeConflictNotice) {
+                        timeConflictNotice.classList.add('d-none');
+                        timeConflictNotice.innerHTML = '';
+                    }
+                    if (submitBookingBtn) submitBookingBtn.disabled = false;
                 }
-                if (submitBookingBtn) submitBookingBtn.disabled = false;
             }
         }
 
@@ -135,11 +202,13 @@ document.addEventListener('DOMContentLoaded', function () {
      * TẢI DANH SÁCH KHUNG GIỜ ĐÃ ĐẶT (AJAX)
      */
     function loadBookedSlots() {
+        updateSelectedPitchPreview();
         if (!pitchSelect || !dateInput) return;
 
         const pitchId = pitchSelect.value;
         const date = dateInput.value;
 
+        loadedBookedSlots = [];
         // Tính ngay giá tiền client-side trước
         calculateInstantTotals();
 
@@ -148,17 +217,18 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
-        fetch(`${baseUrl}/actions/ajax_check_slot.php?san_bong_id=${encodeURIComponent(pitchId)}&ngay_dat=${encodeURIComponent(date)}`)
+        fetch(`${baseUrl}/actions/ajax_check_slot.php?san_bong_id=${encodeURIComponent(pitchId)}&ngay_dat=${encodeURIComponent(date)}&_t=${Date.now()}`, { cache: 'no-store' })
             .then(res => {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 return res.json();
             })
             .then(data => {
                 if (data.success && bookedSlotsContainer && bookedSlotsList) {
+                    loadedBookedSlots = Array.isArray(data.slots) ? data.slots : [];
                     bookedSlotsContainer.classList.remove('d-none');
-                    if (data.slots && data.slots.length > 0) {
+                    if (loadedBookedSlots.length > 0) {
                         let html = '';
-                        data.slots.forEach(slot => {
+                        loadedBookedSlots.forEach(slot => {
                             const start = (slot.gio_bat_dau || '').substring(0, 5);
                             const end = (slot.gio_ket_thuc || '').substring(0, 5);
                             html += `<span class="badge bg-danger-subtle text-danger border border-danger-subtle p-2 me-2 mb-2">
@@ -170,6 +240,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         bookedSlotsList.innerHTML = '<span class="text-success"><i class="bi bi-check-circle me-1"></i> Ngày này hiện chưa có lịch đặt nào. Tất cả khung giờ đều đang trống!</span>';
                     }
                 }
+                calculateInstantTotals();
                 // Kiểm tra xung đột với server
                 verifyWithServer();
             })
@@ -223,14 +294,16 @@ document.addEventListener('DOMContentLoaded', function () {
             return res.json();
         })
         .then(res => {
-            // Nếu server phát hiện trùng giờ đặt trước
+            // Nếu server phát hiện trùng giờ đặt trước hoặc không hợp lệ
             if (!res.valid) {
+                isSlotConflicted = true;
                 if (timeConflictNotice) {
                     timeConflictNotice.classList.remove('d-none');
-                    timeConflictNotice.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> ${res.message}`;
+                    timeConflictNotice.innerHTML = `<i class="bi bi-exclamation-octagon-fill me-2"></i><strong>${res.message}</strong>`;
                 }
                 if (submitBookingBtn) submitBookingBtn.disabled = true;
             } else {
+                isSlotConflicted = false;
                 if (timeConflictNotice) {
                     timeConflictNotice.classList.add('d-none');
                     timeConflictNotice.innerHTML = '';
@@ -312,7 +385,21 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
+    if (bookingForm) {
+        bookingForm.addEventListener('submit', function (e) {
+            if (isSlotConflicted) {
+                e.preventDefault();
+                if (timeConflictNotice) {
+                    timeConflictNotice.classList.remove('d-none');
+                    timeConflictNotice.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                return false;
+            }
+        });
+    }
+
     // 3. TỰ ĐỘNG CHẠY TÍNH TOÁN BAN ĐẦU KHI TRANG LOAD XONG
+    updateSelectedPitchPreview();
     calculateInstantTotals();
     if (pitchSelect && pitchSelect.value && dateInput && dateInput.value) {
         loadBookedSlots();

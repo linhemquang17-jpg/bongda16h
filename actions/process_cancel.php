@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 
 requireLogin();
 
@@ -57,15 +58,27 @@ try {
         exit;
     }
 
-    // Cập nhật trạng thái thành 'Đã hủy'
+    ensureRevenueCommissionSchema($pdo);
+
+    // Cập nhật trạng thái thành 'Đã hủy' & điều chỉnh doanh thu/hoa hồng trong Transaction
+    $pdo->beginTransaction();
     $updateStmt = $pdo->prepare("UPDATE dat_san SET trang_thai_dat = 'Đã hủy' WHERE id = ?");
     $updateStmt->execute([$bookingId]);
+
+    syncBookingPaymentAndCommission($pdo, $bookingId, [
+        'actor_id' => (int)$currentUser['id'],
+        'reason'   => 'Hủy đơn đặt sân #BD16H' . $bookingId
+    ]);
+    $pdo->commit();
 
     setFlash('success', "Đơn đặt sân #{$bookingId} đã được hủy thành công!");
     header('Location: ' . BASE_URL . '/pages/chi-tiet-don.php?id=' . $bookingId);
     exit;
 
 } catch (Exception $e) {
+    if (isset($pdo) && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     setFlash('danger', 'Lỗi khi hủy đơn: ' . $e->getMessage());
     header('Location: ' . BASE_URL . '/pages/chi-tiet-don.php?id=' . $bookingId);
     exit;

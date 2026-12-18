@@ -98,6 +98,13 @@ $currentUrl = $_SERVER['REQUEST_URI'];
                                     </a>
                                 </li>
                                 <li><hr class="dropdown-divider"></li>
+                            <?php elseif (isOwner()): ?>
+                                <li>
+                                    <a class="dropdown-item py-2 text-success fw-semibold" href="<?php echo BASE_URL; ?>/admin/doanh-thu-chu-san.php">
+                                        <i class="bi bi-graph-up-arrow me-2"></i> Doanh thu sân của tôi
+                                    </a>
+                                </li>
+                                <li><hr class="dropdown-divider"></li>
                             <?php endif; ?>
                             <li>
                                 <a class="dropdown-item py-2" href="<?php echo BASE_URL; ?>/pages/lich-su-dat-san.php">

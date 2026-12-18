@@ -17,18 +17,23 @@ $selectedDate    = sanitize($_GET['ngay_dat'] ?? date('Y-m-d'));
 $selectedStart   = sanitize($_GET['gio_bat_dau'] ?? '17:00');
 $selectedEnd     = sanitize($_GET['gio_ket_thuc'] ?? '18:30');
 
-// Lấy danh sách tất cả các sân đang Hoạt động kèm thông tin cụm sân
+// Lấy danh sách tất cả các sân đang Hoạt động kèm thông tin cụm sân (toàn hệ thống)
 $pitchList = $pdo->query("
-    SELECT s.*, c.ten_cum_san, 
+    SELECT s.*, c.ten_cum_san, c.gio_mo_cua, c.gio_dong_cua,
            COALESCE(NULLIF(s.dia_chi, ''), c.dia_chi) AS dia_chi, 
            COALESCE(NULLIF(s.link_google_map, ''), c.link_google_map) AS link_google_map,
            l.ten_loai 
     FROM san_bong s
-    JOIN cum_san c ON s.cum_san_id = c.id
-    JOIN loai_san l ON s.loai_san_id = l.id
+    LEFT JOIN cum_san c ON s.cum_san_id = c.id
+    LEFT JOIN loai_san l ON s.loai_san_id = l.id
     WHERE s.trang_thai = 'Hoạt động'
     ORDER BY c.ten_cum_san ASC, s.ten_san ASC
 ")->fetchAll();
+
+foreach ($pitchList as &$plItem) {
+    $plItem['main_img'] = getPitchMainImage($plItem['id'], $plItem['cum_san_id'], $pdo);
+}
+unset($plItem);
 
 // Lấy danh sách dịch vụ đi kèm
 $services = $pdo->query("SELECT * FROM dich_vu ORDER BY id ASC")->fetchAll();
@@ -72,11 +77,35 @@ require_once __DIR__ . '/../includes/header.php';
                             <?php foreach ($pitchList as $p): ?>
                                 <option value="<?php echo (int)$p['id']; ?>" 
                                     data-price="<?php echo (float)$p['gia_theo_gio']; ?>"
+                                    data-name="<?php echo e($p['ten_san']); ?>"
+                                    data-type="<?php echo e($p['ten_loai'] ?? 'Sân bóng'); ?>"
+                                    data-complex="<?php echo e($p['ten_cum_san'] ?? ''); ?>"
+                                    data-address="<?php echo e($p['dia_chi'] ?? ''); ?>"
+                                    data-hours="<?php echo substr($p['gio_mo_cua'] ?? '05:00', 0, 5) . ' - ' . substr($p['gio_dong_cua'] ?? '23:30', 0, 5); ?>"
+                                    data-image="<?php echo e($p['main_img']); ?>"
                                     <?php echo $selectedPitchId === (int)$p['id'] ? 'selected' : ''; ?>>
                                     <?php echo e($p['ten_san']); ?> (<?php echo e($p['ten_loai']); ?>) - <?php echo e($p['ten_cum_san']); ?> [<?php echo formatCurrency($p['gia_theo_gio']); ?>/h]
                                 </option>
                             <?php endforeach; ?>
                         </select>
+                    </div>
+
+                    <!-- Thẻ thông tin sân đang chọn -->
+                    <div id="selectedPitchPreview" class="p-3 bg-light border rounded-3 mb-3 d-none">
+                        <div class="d-flex gap-3 align-items-center">
+                            <img id="previewPitchImg" src="" alt="Ảnh sân" class="rounded-3 object-fit-cover border flex-shrink-0" style="width: 84px; height: 68px;">
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                    <h6 class="fw-bold text-navy mb-0 text-truncate" id="previewPitchName"></h6>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle" id="previewPitchType"></span>
+                                </div>
+                                <div class="small text-muted mt-1" id="previewPitchAddress"></div>
+                                <div class="d-flex flex-wrap gap-3 small mt-1">
+                                    <span class="text-success fw-bold" id="previewPitchRate"></span>
+                                    <span class="text-muted"><i class="bi bi-clock me-1"></i>Mở cửa: <span id="previewPitchHours"></span></span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Chọn ngày đá -->

@@ -69,6 +69,11 @@ try {
         exit;
     }
 
+    if (isOwner()) {
+        header('Location: ' . BASE_URL . '/admin/doanh-thu-chu-san.php');
+        exit;
+    }
+
     header('Location: ' . BASE_URL . '/index.php');
     exit;
 

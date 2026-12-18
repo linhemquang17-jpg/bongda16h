@@ -8,9 +8,11 @@ $pageTitle = 'Quản Lý Sân Bóng';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
+ensureRevenueCommissionSchema($pdo);
 
 // Hàm hỗ trợ xử lý upload hoặc nhận URL ảnh đại diện cho sân bóng
 function handlePitchAvatarUpload($pitchId = 0) {
@@ -73,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'add') {
         $tenSan    = sanitize($_POST['ten_san'] ?? '');
         $cumSanId  = (int)($_POST['cum_san_id'] ?? 0);
+        $chuSanId  = !empty($_POST['chu_san_id']) ? (int)$_POST['chu_san_id'] : null;
         $loaiSanId = (int)($_POST['loai_san_id'] ?? 0);
         $giaTheoGio= (float)($_POST['gia_theo_gio'] ?? 0);
         $diaChi    = sanitize($_POST['dia_chi'] ?? '');
@@ -90,11 +93,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->beginTransaction();
 
                 $stmt = $pdo->prepare("
-                    INSERT INTO san_bong (cum_san_id, loai_san_id, ten_san, dia_chi, link_google_map, hinh_anh_dai_dien, gia_theo_gio, trang_thai, ghi_chu)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO san_bong (cum_san_id, chu_san_id, loai_san_id, ten_san, dia_chi, link_google_map, hinh_anh_dai_dien, gia_theo_gio, trang_thai, ghi_chu)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $stmt->execute([
-                    $cumSanId, 
+                    $cumSanId,
+                    $chuSanId,
                     $loaiSanId, 
                     $tenSan, 
                     !empty($diaChi) ? $diaChi : null, 
@@ -130,6 +134,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id        = (int)($_POST['id'] ?? 0);
         $tenSan    = sanitize($_POST['ten_san'] ?? '');
         $cumSanId  = (int)($_POST['cum_san_id'] ?? 0);
+        $chuSanId  = !empty($_POST['chu_san_id']) ? (int)$_POST['chu_san_id'] : null;
         $loaiSanId = (int)($_POST['loai_san_id'] ?? 0);
         $giaTheoGio= (float)($_POST['gia_theo_gio'] ?? 0);
         $diaChi    = sanitize($_POST['dia_chi'] ?? '');
@@ -156,12 +161,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($newAvatarPath !== null) {
                     $stmt = $pdo->prepare("
                         UPDATE san_bong 
-                        SET cum_san_id = ?, loai_san_id = ?, ten_san = ?, gia_theo_gio = ?, 
+                        SET cum_san_id = ?, chu_san_id = ?, loai_san_id = ?, ten_san = ?, gia_theo_gio = ?, 
                             dia_chi = ?, link_google_map = ?, hinh_anh_dai_dien = ?, trang_thai = ?, ghi_chu = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
-                        $cumSanId, 
+                        $cumSanId,
+                        $chuSanId,
                         $loaiSanId, 
                         $tenSan, 
                         $giaTheoGio, 
@@ -182,12 +188,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $stmt = $pdo->prepare("
                         UPDATE san_bong 
-                        SET cum_san_id = ?, loai_san_id = ?, ten_san = ?, gia_theo_gio = ?, 
+                        SET cum_san_id = ?, chu_san_id = ?, loai_san_id = ?, ten_san = ?, gia_theo_gio = ?, 
                             dia_chi = ?, link_google_map = ?, trang_thai = ?, ghi_chu = ?
                         WHERE id = ?
                     ");
                     $stmt->execute([
-                        $cumSanId, 
+                        $cumSanId,
+                        $chuSanId,
                         $loaiSanId, 
                         $tenSan, 
                         $giaTheoGio, 
@@ -257,6 +264,12 @@ $pitches = $pdo->query("
 
 $cumSanList = $pdo->query("SELECT id, ten_cum_san, dia_chi, link_google_map FROM cum_san ORDER BY id ASC")->fetchAll();
 $loaiSanList = $pdo->query("SELECT id, ten_loai FROM loai_san ORDER BY id ASC")->fetchAll();
+$ownerCandidates = $pdo->query("
+    SELECT id, ho_ten, so_dien_thoai, vai_tro_id
+    FROM nguoi_dung
+    WHERE vai_tro_id IN (1, 2, 4) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')
+    ORDER BY (vai_tro_id = 4) DESC, ho_ten ASC
+")->fetchAll();
 
 require_once __DIR__ . '/header.php';
 ?>
@@ -428,6 +441,19 @@ require_once __DIR__ . '/header.php';
                                             <small class="text-muted">Chọn file ảnh từ máy (JPG, PNG, WEBP tối đa 5MB) hoặc nhập URL. File mới sẽ được lưu vào thư mục <code>uploads/san_bong/</code> và đồng bộ vào Database.</small>
                                         </div>
 
+                                        <!-- Chủ sân riêng (tùy chọn) -->
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-semibold">Chủ sân quản lý riêng (tùy chọn)</label>
+                                            <select name="chu_san_id" class="form-select">
+                                                <option value="">-- Kế thừa chủ sân từ Cụm sân --</option>
+                                                <?php foreach ($ownerCandidates as $oc): ?>
+                                                    <option value="<?php echo (int)$oc['id']; ?>" <?php echo ((int)($p['chu_san_id'] ?? 0) === (int)$oc['id']) ? 'selected' : ''; ?>>
+                                                        <?php echo e($oc['ho_ten']); ?> (<?php echo e($oc['so_dien_thoai']); ?>)<?php echo (int)$oc['vai_tro_id'] === 4 ? ' [Chủ sân]' : ''; ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+
                                         <!-- Mô tả & Ghi chú -->
                                         <div class="mb-3">
                                             <label class="form-label small fw-semibold">Mô tả / Ghi chú / Tiện ích sân bóng</label>
@@ -512,6 +538,17 @@ require_once __DIR__ . '/header.php';
                         <input type="file" name="avatar" class="form-control form-control-sm mb-2" accept="image/jpeg,image/png,image/webp">
                         <input type="url" name="avatar_url" class="form-control form-control-sm" placeholder="Hoặc dán URL ảnh trực tuyến (https://...)">
                         <small class="text-muted mt-1">Ảnh sẽ được upload hoặc liên kết trực tiếp vào cơ sở dữ liệu MySQL.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Chủ sân quản lý riêng (tùy chọn)</label>
+                        <select name="chu_san_id" class="form-select">
+                            <option value="">-- Kế thừa chủ sân từ Cụm sân --</option>
+                            <?php foreach ($ownerCandidates as $oc): ?>
+                                <option value="<?php echo (int)$oc['id']; ?>">
+                                    <?php echo e($oc['ho_ten']); ?> (<?php echo e($oc['so_dien_thoai']); ?>)<?php echo (int)$oc['vai_tro_id'] === 4 ? ' [Chủ sân]' : ''; ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Ghi chú / Tiện ích sân bóng</label>

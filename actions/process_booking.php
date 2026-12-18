@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . BASE_URL . '/pages/dat-san.php');
@@ -56,6 +57,7 @@ if ($ngayDat === $today && $gioBatDau <= date('H:i')) {
 }
 
 $pdo = getDBConnection();
+ensureRevenueCommissionSchema($pdo);
 
 try {
     // 3. Kiểm tra thông tin sân
@@ -84,11 +86,15 @@ try {
     }
     $pitchTotal = $calc['total'];
 
-    // 5. Kiểm tra xung đột lịch (trùng giờ) tại Backend
-    $isAvailable = checkPitchAvailability($sanBongId, $ngayDat, $gioBatDau, $gioKetThuc, $pdo);
-    if (!$isAvailable) {
-        setFlash('danger', "Khung giờ {$gioBatDau} - {$gioKetThuc} ngày " . formatDate($ngayDat) . " đã có người đặt! Vui lòng chọn khung giờ khác.");
-        header('Location: ' . BASE_URL . '/pages/dat-san.php?san_bong_id=' . $sanBongId);
+    // 5. Kiểm tra nhanh xung đột lịch trước khi tạo tài khoản / mở giao dịch
+    if (!checkPitchAvailability($sanBongId, $ngayDat, $gioBatDau, $gioKetThuc, $pdo)) {
+        setFlash('danger', 'KHUNG GIỜ NÀY ĐÃ CÓ NGƯỜI ĐẶT! VUI LÒNG CHỌN KHUNG GIỜ KHÁC.');
+        header('Location: ' . BASE_URL . '/pages/dat-san.php?' . http_build_query([
+            'san_bong_id'  => $sanBongId,
+            'ngay_dat'     => $ngayDat,
+            'gio_bat_dau'  => $gioBatDau,
+            'gio_ket_thuc' => $gioKetThuc
+        ]));
         exit;
     }
 
@@ -138,8 +144,28 @@ try {
         }
     }
 
-    // 7. BẮT ĐẦU TRANSACTION
+    // 7. BẮT ĐẦU TRANSACTION + KHÓA HÀNG (FOR UPDATE) CHỐNG ĐẶT TRÙNG ĐỒNG THỜI
     $pdo->beginTransaction();
+
+    // 7.0 Khóa bản ghi sân bóng trên MySQL để tránh 2 khách cùng đặt 1 khung giờ tại cùng thời điểm
+    if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+        $lockPitch = $pdo->prepare("SELECT id FROM san_bong WHERE id = ? FOR UPDATE");
+        $lockPitch->execute([$sanBongId]);
+    }
+
+    // Kiểm tra lại xung đột lịch (trùng toàn phần hoặc 1 phần) bên trong Transaction với FOR UPDATE
+    $isStillAvailable = checkPitchAvailability($sanBongId, $ngayDat, $gioBatDau, $gioKetThuc, $pdo, null, true);
+    if (!$isStillAvailable) {
+        $pdo->rollBack();
+        setFlash('danger', 'KHUNG GIỜ NÀY ĐÃ CÓ NGƯỜI ĐẶT! VUI LÒNG CHỌN KHUNG GIỜ KHÁC.');
+        header('Location: ' . BASE_URL . '/pages/dat-san.php?' . http_build_query([
+            'san_bong_id'  => $sanBongId,
+            'ngay_dat'     => $ngayDat,
+            'gio_bat_dau'  => $gioBatDau,
+            'gio_ket_thuc' => $gioKetThuc
+        ]));
+        exit;
+    }
 
     // 7.1 Tính tiền dịch vụ
     $servicesTotal = 0;
@@ -171,19 +197,37 @@ try {
 
     $grandTotal = $pitchTotal + $servicesTotal;
 
-    // 7.2 Thêm vào bảng dat_san
-    $bookingStmt = $pdo->prepare("
-        INSERT INTO dat_san (nguoi_dung_id, san_bong_id, ngay_dat, gio_bat_dau, gio_ket_thuc, tong_tien, trang_thai_dat)
-        VALUES (?, ?, ?, ?, ?, ?, 'Chờ xác nhận')
-    ");
-    $bookingStmt->execute([
-        $userId,
-        $sanBongId,
-        $ngayDat,
-        $gioBatDau,
-        $gioKetThuc,
-        $grandTotal
-    ]);
+    // 7.2 Thêm vào bảng dat_san (lưu kèm tien_thue_san để tính hoa hồng 2% chính xác)
+    $startNorm = normalizeSqlTime($gioBatDau);
+    $endNorm   = normalizeSqlTime($gioKetThuc);
+    try {
+        $bookingStmt = $pdo->prepare("
+            INSERT INTO dat_san (nguoi_dung_id, san_bong_id, ngay_dat, gio_bat_dau, gio_ket_thuc, tien_thue_san, tong_tien, trang_thai_dat)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Chờ xác nhận')
+        ");
+        $bookingStmt->execute([
+            $userId,
+            $sanBongId,
+            $ngayDat,
+            $startNorm,
+            $endNorm,
+            $pitchTotal,
+            $grandTotal
+        ]);
+    } catch (Throwable $colFallbackErr) {
+        $bookingStmt = $pdo->prepare("
+            INSERT INTO dat_san (nguoi_dung_id, san_bong_id, ngay_dat, gio_bat_dau, gio_ket_thuc, tong_tien, trang_thai_dat)
+            VALUES (?, ?, ?, ?, ?, ?, 'Chờ xác nhận')
+        ");
+        $bookingStmt->execute([
+            $userId,
+            $sanBongId,
+            $ngayDat,
+            $startNorm,
+            $endNorm,
+            $grandTotal
+        ]);
+    }
     $bookingId = (int)$pdo->lastInsertId();
 
     // 7.3 Thêm vào bảng chi_tiet_dich_vu nếu có
@@ -236,15 +280,29 @@ try {
         $phuongThucTT = 'Tiền mặt';
     }
 
-    $paymentStmt = $pdo->prepare("
-        INSERT INTO thanh_toan (dat_san_id, phuong_thuc_thanh_toan, so_tien, trang_thai_thanh_toan)
-        VALUES (?, ?, ?, 'Chưa thanh toán')
-    ");
-    $paymentStmt->execute([
-        $bookingId,
-        $phuongThucTT,
-        $grandTotal
-    ]);
+    try {
+        $paymentStmt = $pdo->prepare("
+            INSERT INTO thanh_toan (dat_san_id, phuong_thuc_thanh_toan, so_tien, tien_thue_san, ty_le_hoa_hong, so_tien_hoa_hong, tien_chu_san_nhan, hoa_hong_da_tinh, trang_thai_thanh_toan, trang_thai_hoan_tien)
+            VALUES (?, ?, ?, ?, ?, 0.00, 0.00, 0, 'Chưa thanh toán', 'Không')
+        ");
+        $paymentStmt->execute([
+            $bookingId,
+            $phuongThucTT,
+            $grandTotal,
+            $pitchTotal,
+            WEBSITE_COMMISSION_RATE
+        ]);
+    } catch (Throwable $payColErr) {
+        $paymentStmt = $pdo->prepare("
+            INSERT INTO thanh_toan (dat_san_id, phuong_thuc_thanh_toan, so_tien, trang_thai_thanh_toan)
+            VALUES (?, ?, ?, 'Chưa thanh toán')
+        ");
+        $paymentStmt->execute([
+            $bookingId,
+            $phuongThucTT,
+            $grandTotal
+        ]);
+    }
 
     // 7.5 Hoàn tất transaction
     $pdo->commit();

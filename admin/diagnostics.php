@@ -7,6 +7,7 @@ $pageTitle = 'Chẩn Đoán & Kiểm Tra Hệ Thống';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 
 // Bảo mật: Cho phép truy cập nếu đã đăng nhập Admin HOẶC sử dụng Access Key bí mật
 $accessKey = $_GET['key'] ?? ($_POST['key'] ?? '');
@@ -111,7 +112,8 @@ $requiredTables = [
     'chi_tiet_dich_vu' => 'Chi tiết dịch vụ trong đơn đặt',
     'thanh_toan' => 'Dữ liệu thanh toán và doanh thu',
     'tim_doi_bong' => 'Tin đăng tìm đối giao lưu bóng đá',
-    'yeu_cau_xoa_tai_khoan' => 'Yêu cầu và nhật ký xóa / ẩn danh tài khoản'
+    'yeu_cau_xoa_tai_khoan' => 'Yêu cầu và nhật ký xóa / ẩn danh tài khoản',
+    'lich_su_giao_dich' => 'Lịch sử giao dịch, đối soát doanh thu & hoa hồng 2%'
 ];
 
 try {
@@ -349,6 +351,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $created[] = 'yeu_cau_xoa_tai_khoan';
             } catch (Throwable $e) { $errors[] = "yeu_cau_xoa_tai_khoan: " . $e->getMessage(); }
         }
+
+        // Đồng bộ đầy đủ bảng & cột cho doanh thu, hoa hồng 2%, khu vực và chủ sân
+        try {
+            ensureRevenueCommissionSchema($pdo);
+            $created[] = 'Đồng bộ schema Doanh thu, Hoa hồng 2%, Chủ sân & lịch sử giao dịch';
+        } catch (Throwable $e) { $errors[] = "revenue_commission: " . $e->getMessage(); }
 
         // Tạo tài khoản Admin nếu chưa có
         if (in_array('nguoi_dung', $existingTables) || in_array('nguoi_dung', $created)) {

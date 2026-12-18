@@ -7,9 +7,11 @@ $pageTitle = 'Quản Lý Cụm Sân';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/revenue_commission.php';
 require_once __DIR__ . '/auth_check.php';
 
 $pdo = getDBConnection();
+ensureRevenueCommissionSchema($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -21,35 +23,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = sanitize($_POST['action'] ?? '');
 
     if ($action === 'add') {
-        $tenCum   = sanitize($_POST['ten_cum_san'] ?? '');
-        $diaChi   = sanitize($_POST['dia_chi'] ?? '');
-        $linkMap  = sanitize($_POST['link_google_map'] ?? '');
-        $gioMo    = sanitize($_POST['gio_mo_cua'] ?? '06:00:00');
-        $gioDong  = sanitize($_POST['gio_dong_cua'] ?? '23:00:00');
-        $sdt      = sanitize($_POST['so_dien_thoai_lien_he'] ?? '');
+        $tenCum    = sanitize($_POST['ten_cum_san'] ?? '');
+        $diaChi    = sanitize($_POST['dia_chi'] ?? '');
+        $khuVuc    = sanitize($_POST['khu_vuc'] ?? '');
+        $tinhThanh = sanitize($_POST['tinh_thanh'] ?? '');
+        $chuSanId  = !empty($_POST['chu_san_id']) ? (int)$_POST['chu_san_id'] : null;
+        $linkMap   = sanitize($_POST['link_google_map'] ?? '');
+        $gioMo     = sanitize($_POST['gio_mo_cua'] ?? '06:00:00');
+        $gioDong   = sanitize($_POST['gio_dong_cua'] ?? '23:00:00');
+        $sdt       = sanitize($_POST['so_dien_thoai_lien_he'] ?? '');
 
         if (empty($tenCum) || empty($diaChi)) {
             setFlash('danger', 'Vui lòng nhập tên cụm sân và địa chỉ!');
         } else {
             try {
                 $stmt = $pdo->prepare("
-                    INSERT INTO cum_san (ten_cum_san, dia_chi, link_google_map, gio_mo_cua, gio_dong_cua, so_dien_thoai_lien_he)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO cum_san (ten_cum_san, dia_chi, khu_vuc, tinh_thanh, link_google_map, gio_mo_cua, gio_dong_cua, so_dien_thoai_lien_he, chu_san_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
-                $stmt->execute([$tenCum, $diaChi, !empty($linkMap) ? $linkMap : null, $gioMo, $gioDong, $sdt]);
+                $stmt->execute([$tenCum, $diaChi, $khuVuc !== '' ? $khuVuc : null, $tinhThanh !== '' ? $tinhThanh : null, !empty($linkMap) ? $linkMap : null, $gioMo, $gioDong, $sdt, $chuSanId]);
                 setFlash('success', 'Thêm cụm sân mới thành công!');
             } catch (Exception $e) {
                 setFlash('danger', 'Lỗi thêm cụm sân: ' . $e->getMessage());
             }
         }
     } elseif ($action === 'edit') {
-        $id       = (int)($_POST['id'] ?? 0);
-        $tenCum   = sanitize($_POST['ten_cum_san'] ?? '');
-        $diaChi   = sanitize($_POST['dia_chi'] ?? '');
-        $linkMap  = sanitize($_POST['link_google_map'] ?? '');
-        $gioMo    = sanitize($_POST['gio_mo_cua'] ?? '06:00:00');
-        $gioDong  = sanitize($_POST['gio_dong_cua'] ?? '23:00:00');
-        $sdt      = sanitize($_POST['so_dien_thoai_lien_he'] ?? '');
+        $id        = (int)($_POST['id'] ?? 0);
+        $tenCum    = sanitize($_POST['ten_cum_san'] ?? '');
+        $diaChi    = sanitize($_POST['dia_chi'] ?? '');
+        $khuVuc    = sanitize($_POST['khu_vuc'] ?? '');
+        $tinhThanh = sanitize($_POST['tinh_thanh'] ?? '');
+        $chuSanId  = !empty($_POST['chu_san_id']) ? (int)$_POST['chu_san_id'] : null;
+        $linkMap   = sanitize($_POST['link_google_map'] ?? '');
+        $gioMo     = sanitize($_POST['gio_mo_cua'] ?? '06:00:00');
+        $gioDong   = sanitize($_POST['gio_dong_cua'] ?? '23:00:00');
+        $sdt       = sanitize($_POST['so_dien_thoai_lien_he'] ?? '');
 
         if (!$id || empty($tenCum) || empty($diaChi)) {
             setFlash('danger', 'Thông tin cập nhật không hợp lệ!');
@@ -57,10 +65,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $stmt = $pdo->prepare("
                     UPDATE cum_san 
-                    SET ten_cum_san = ?, dia_chi = ?, link_google_map = ?, gio_mo_cua = ?, gio_dong_cua = ?, so_dien_thoai_lien_he = ?
+                    SET ten_cum_san = ?, dia_chi = ?, khu_vuc = ?, tinh_thanh = ?, link_google_map = ?, gio_mo_cua = ?, gio_dong_cua = ?, so_dien_thoai_lien_he = ?, chu_san_id = ?
                     WHERE id = ?
                 ");
-                $stmt->execute([$tenCum, $diaChi, !empty($linkMap) ? $linkMap : null, $gioMo, $gioDong, $sdt, $id]);
+                $stmt->execute([$tenCum, $diaChi, $khuVuc !== '' ? $khuVuc : null, $tinhThanh !== '' ? $tinhThanh : null, !empty($linkMap) ? $linkMap : null, $gioMo, $gioDong, $sdt, $chuSanId, $id]);
                 setFlash('success', "Cập nhật cụm sân #{$id} thành công!");
             } catch (Exception $e) {
                 setFlash('danger', 'Lỗi cập nhật: ' . $e->getMessage());
@@ -90,13 +98,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $stmt = $pdo->query("
-    SELECT c.*, COUNT(s.id) as total_pitches 
+    SELECT c.*, COUNT(s.id) as total_pitches, u.ho_ten AS ten_chu_san
     FROM cum_san c
     LEFT JOIN san_bong s ON c.id = s.cum_san_id
+    LEFT JOIN nguoi_dung u ON c.chu_san_id = u.id
     GROUP BY c.id
     ORDER BY c.id ASC
 ");
 $complexes = $stmt->fetchAll();
+
+$ownerCandidates = $pdo->query("
+    SELECT id, ho_ten, so_dien_thoai, vai_tro_id
+    FROM nguoi_dung
+    WHERE vai_tro_id IN (1, 2, 4) AND (trang_thai IS NULL OR trang_thai != 'Đã xóa')
+    ORDER BY (vai_tro_id = 4) DESC, ho_ten ASC
+")->fetchAll();
 
 require_once __DIR__ . '/header.php';
 ?>
@@ -135,8 +151,19 @@ require_once __DIR__ . '/header.php';
                 <?php foreach ($complexes as $c): ?>
                     <tr>
                         <td><strong>#<?php echo (int)$c['id']; ?></strong></td>
-                        <td class="fw-bold text-navy"><?php echo e($c['ten_cum_san']); ?></td>
-                        <td><?php echo e($c['dia_chi']); ?></td>
+                        <td class="fw-bold text-navy">
+                            <?php echo e($c['ten_cum_san']); ?>
+                            <?php if (!empty($c['ten_chu_san'])): ?>
+                                <small class="text-primary d-block fw-normal"><i class="bi bi-shop me-1"></i>Chủ sân: <?php echo e($c['ten_chu_san']); ?></small>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <?php echo e($c['dia_chi']); ?>
+                            <?php $locMeta = trim(implode(', ', array_filter([$c['khu_vuc'] ?? '', $c['tinh_thanh'] ?? '']))); ?>
+                            <?php if ($locMeta !== ''): ?>
+                                <small class="text-success d-block"><i class="bi bi-pin-map me-1"></i><?php echo e($locMeta); ?></small>
+                            <?php endif; ?>
+                        </td>
                         <td><small class="text-success fw-semibold"><?php echo substr($c['gio_mo_cua'], 0, 5); ?> - <?php echo substr($c['gio_dong_cua'], 0, 5); ?></small></td>
                         <td><?php echo e($c['so_dien_thoai_lien_he'] ?? '—'); ?></td>
                         <td><span class="badge bg-primary-subtle text-primary"><?php echo (int)$c['total_pitches']; ?> sân</span></td>
@@ -184,6 +211,27 @@ require_once __DIR__ . '/header.php';
                                         <div class="mb-3">
                                             <label class="form-label small fw-semibold">Địa chỉ chi tiết <span class="text-danger">*</span></label>
                                             <input type="text" name="dia_chi" class="form-control" value="<?php echo e($c['dia_chi']); ?>" required>
+                                        </div>
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-6">
+                                                <label class="form-label small fw-semibold">Quận / Huyện / Khu vực</label>
+                                                <input type="text" name="khu_vuc" class="form-control" value="<?php echo e($c['khu_vuc'] ?? ''); ?>" placeholder="VD: TP. Vinh, Cầu Giấy...">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label small fw-semibold">Tỉnh / Thành phố</label>
+                                                <input type="text" name="tinh_thanh" class="form-control" value="<?php echo e($c['tinh_thanh'] ?? ''); ?>" placeholder="VD: Nghệ An, Hà Nội...">
+                                            </div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-semibold">Chủ sân quản lý</label>
+                                            <select name="chu_san_id" class="form-select">
+                                                <option value="">-- Chưa gán chủ sân --</option>
+                                                <?php foreach ($ownerCandidates as $oc): ?>
+                                                    <option value="<?php echo (int)$oc['id']; ?>" <?php echo ((int)($c['chu_san_id'] ?? 0) === (int)$oc['id']) ? 'selected' : ''; ?>>
+                                                        <?php echo e($oc['ho_ten']); ?> (<?php echo e($oc['so_dien_thoai']); ?>)<?php echo (int)$oc['vai_tro_id'] === 4 ? ' [Chủ sân]' : ''; ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
                                         </div>
                                         <div class="row g-2 mb-3">
                                             <div class="col-6">
@@ -237,6 +285,27 @@ require_once __DIR__ . '/header.php';
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Địa chỉ chi tiết <span class="text-danger">*</span></label>
                         <input type="text" name="dia_chi" class="form-control" placeholder="Ví dụ: Đường Nguyễn Du, TP. Vinh" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Quận / Huyện / Khu vực</label>
+                            <input type="text" name="khu_vuc" class="form-control" placeholder="VD: TP. Vinh, Đống Đa...">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Tỉnh / Thành phố</label>
+                            <input type="text" name="tinh_thanh" class="form-control" placeholder="VD: Nghệ An, Hà Nội...">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Chủ sân quản lý</label>
+                        <select name="chu_san_id" class="form-select">
+                            <option value="">-- Chưa gán chủ sân --</option>
+                            <?php foreach ($ownerCandidates as $oc): ?>
+                                <option value="<?php echo (int)$oc['id']; ?>">
+                                    <?php echo e($oc['ho_ten']); ?> (<?php echo e($oc['so_dien_thoai']); ?>)<?php echo (int)$oc['vai_tro_id'] === 4 ? ' [Chủ sân]' : ''; ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">

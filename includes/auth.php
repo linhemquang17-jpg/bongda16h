@@ -71,6 +71,22 @@ function isAdmin() {
 }
 
 /**
+ * Kiểm tra quyền Chủ sân (vai_tro_id = 4)
+ */
+function isOwner() {
+    return isLoggedIn() && (int)$_SESSION['user']['vai_tro_id'] === 4;
+}
+
+/**
+ * Kiểm tra quyền Chủ sân hoặc Quản trị viên (vai_tro_id = 1 hoặc 4)
+ */
+function isOwnerOrAdmin() {
+    if (!isLoggedIn()) return false;
+    $roleId = (int)$_SESSION['user']['vai_tro_id'];
+    return ($roleId === 1 || $roleId === 4);
+}
+
+/**
  * Kiểm tra quyền Nhân viên hoặc Quản trị viên (vai_tro_id = 1 hoặc 2)
  */
 function isStaffOrAdmin() {
@@ -125,6 +141,24 @@ function requireStaffOrAdmin() {
 
     if (!isStaffOrAdmin()) {
         setFlash('danger', 'Bạn không có quyền truy cập khu vực này!');
+        header('Location: ' . BASE_URL . '/index.php');
+        exit;
+    }
+}
+
+/**
+ * Bắt buộc quyền Chủ sân hoặc Quản trị viên
+ */
+function requireOwnerOrAdmin() {
+    if (!isLoggedIn()) {
+        $_SESSION['redirect_after_login'] = $_SERVER['REQUEST_URI'];
+        setFlash('warning', 'Vui lòng đăng nhập tài khoản Chủ sân hoặc Quản trị viên!');
+        header('Location: ' . BASE_URL . '/pages/dang-nhap.php');
+        exit;
+    }
+
+    if (!isOwnerOrAdmin()) {
+        setFlash('danger', 'Bạn không có quyền truy cập khu vực doanh thu chủ sân!');
         header('Location: ' . BASE_URL . '/index.php');
         exit;
     }
