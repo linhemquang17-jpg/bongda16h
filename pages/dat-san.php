@@ -38,7 +38,8 @@ unset($plItem);
 // Lấy danh sách dịch vụ đi kèm
 $services = $pdo->query("SELECT * FROM dich_vu ORDER BY id ASC")->fetchAll();
 
-$extraJs = '<script src="' . BASE_URL . '/assets/js/booking.js"></script>';
+$bookingJsVer = @filemtime(__DIR__ . '/../assets/js/booking.js') ?: '20261218';
+$extraJs = '<script src="' . BASE_URL . '/assets/js/booking.js?v=' . $bookingJsVer . '"></script>';
 
 require_once __DIR__ . '/../includes/header.php';
 ?>

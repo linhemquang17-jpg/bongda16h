@@ -87,6 +87,7 @@ jobs:
           timeout: 120000
           local-dir: ./
           server-dir: /htdocs/
+          state-name: .ftp-deploy-sync-state-v2.json
           dangerous-clean-slate: false
           exclude: |
             **/.git*

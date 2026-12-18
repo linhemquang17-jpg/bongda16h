@@ -106,9 +106,17 @@ if ($sanId > 0 && $radius <= 0) {
 
 $sql .= " ORDER BY t.ngay_da ASC, t.gio_da ASC";
 
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$rawMatches = $stmt->fetchAll();
+$rawMatches = [];
+try {
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rawMatches = $stmt->fetchAll();
+} catch (Throwable $e) {
+    if (function_exists('bongdaLogError')) {
+        bongdaLogError('SQL_TIM_DOI', $e->getMessage(), __FILE__, __LINE__);
+    }
+    $rawMatches = [];
+}
 
 // Xử lý khoảng cách nếu có tọa độ của sân đang chọn
 $matches = [];
