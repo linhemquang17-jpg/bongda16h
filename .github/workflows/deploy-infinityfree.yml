@@ -24,32 +24,33 @@ jobs:
           echo "=================================================="
           echo "Kiem tra cac GitHub Secrets can thiet cho FTP Deploy"
           echo "=================================================="
-          
+
           HAS_ERROR=0
-          
+
           if [ -z "$CHECK_USER" ]; then
             echo "::error::Thieu Secret 'FTP_USERNAME'. Vui long vao Settings -> Secrets and variables -> Actions va them secret 'FTP_USERNAME' (gia tri: if0_43184594)."
             HAS_ERROR=1
           else
             echo "[OK] Da tim thay Secret 'FTP_USERNAME'."
           fi
-          
+
           if [ -z "$CHECK_PASS" ]; then
             echo "::error::Thieu Secret 'FTP_PASSWORD'. Vui long them secret 'FTP_PASSWORD' (mat khau vPanel InfinityFree)."
             HAS_ERROR=1
           else
             echo "[OK] Da tim thay Secret 'FTP_PASSWORD'."
           fi
-          
+
           if [ -z "$CHECK_SERVER" ]; then
-            echo "[INFO] Secret 'FTP_SERVER' chua dat, he thong se mac dinh su dung: 'ftpupload.net'."
+            echo "::error::Thieu Secret 'FTP_SERVER'. Hay dat gia tri la 'ftpupload.net'."
+            HAS_ERROR=1
           elif [ "$CHECK_SERVER" = "sql302.infinityfree.com" ]; then
             echo "::error::'sql302.infinityfree.com' la MySQL Hostname, KHONG PHAI FTP Hostname! FTP Hostname cua InfinityFree la 'ftpupload.net'."
             HAS_ERROR=1
           else
             echo "[OK] Da tim thay Secret 'FTP_SERVER': $CHECK_SERVER"
           fi
-          
+
           if [ $HAS_ERROR -eq 1 ]; then
             echo "=================================================="
             echo "HUONG DAN KHAC PHUC:"
@@ -63,20 +64,26 @@ jobs:
       - name: Dong bo code len Hosting InfinityFree qua FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
-          server: ${{ secrets.FTP_SERVER || 'ftpupload.net' }}
+          server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          port: ${{ secrets.FTP_PORT || 21 }}
-          protocol: ${{ secrets.FTP_PROTOCOL || 'ftps' }}
+          port: 21
+          protocol: ftps
           security: loose
+          timeout: 60000
           local-dir: ./
-          server-dir: ${{ secrets.FTP_SERVER_DIR || '/htdocs/' }}
+          server-dir: /htdocs/
           dangerous-clean-slate: false
           exclude: |
             **/.git*
             **/.git*/**
             **/.github*/**
             **/.vscode*/**
+            **/ANH_CHUP_WEBSITE/**
+            **/BAO_CAO_DO_AN_WEBSITE_DAT_SAN_BONG/**
+            **/BAO_CAO_DO_AN_DAT_SAN_BO*
+            **/*.docx
+            **/*.pdf
             database/*.sql
             *.sql
             *.zip
