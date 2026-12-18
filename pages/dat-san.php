@@ -44,18 +44,42 @@ $extraJs = '<script src="' . BASE_URL . '/assets/js/booking.js?v=' . $bookingJsV
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Đặt sân trực tuyến</li>
-        </ol>
-    </nav>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Đặt sân trực tuyến</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold text-white mb-1"><i class="bi bi-calendar2-check-fill text-success me-2"></i>Đặt Sân Bóng Đá Trực Tuyến</h2>
+        <p class="text-light text-opacity-75 small mb-0">Hoàn tất 5 bước nhanh gọn — hệ thống tự kiểm tra slot trống, chống đặt trùng và tính chi phí minh bạch theo giá gốc từ chủ sân.</p>
+    </div>
+</section>
 
-    <div class="section-header text-start mb-4">
-        <span class="section-badge">Thủ tục nhanh gọn</span>
-        <h2 class="section-title">Đặt Sân Bóng Đá Trực Tuyến</h2>
-        <p class="section-desc text-start">Điền thông tin và lựa chọn khung giờ bạn mong muốn. Hệ thống tự động kiểm tra slot trống và tính chi phí minh bạch.</p>
+<div class="container pb-5">
+    <!-- 5-STEP VISUAL BOOKING PROGRESS -->
+    <div class="booking-stepper" id="bookingStepper">
+        <div class="booking-step-item active" data-step="1">
+            <span class="booking-step-num">1</span>
+            <div class="small lh-sm"><strong class="d-block text-navy">Chọn sân</strong><span class="text-muted">Sân 5 / Sân 7</span></div>
+        </div>
+        <div class="booking-step-item" data-step="2">
+            <span class="booking-step-num">2</span>
+            <div class="small lh-sm"><strong class="d-block text-navy">Chọn ngày</strong><span class="text-muted">Ngày thi đấu</span></div>
+        </div>
+        <div class="booking-step-item" data-step="3">
+            <span class="booking-step-num">3</span>
+            <div class="small lh-sm"><strong class="d-block text-navy">Chọn giờ</strong><span class="text-muted">Khung giờ trống</span></div>
+        </div>
+        <div class="booking-step-item" data-step="4">
+            <span class="booking-step-num">4</span>
+            <div class="small lh-sm"><strong class="d-block text-navy">Chi phí &amp; DV</strong><span class="text-muted">Kiểm tra tổng tiền</span></div>
+        </div>
+        <div class="booking-step-item" data-step="5">
+            <span class="booking-step-num">5</span>
+            <div class="small lh-sm"><strong class="d-block text-navy">Xác nhận</strong><span class="text-muted">Thanh toán &amp; Giữ sân</span></div>
+        </div>
     </div>
 
     <form action="<?php echo BASE_URL; ?>/actions/process_booking.php" method="POST" id="bookingForm">
@@ -256,36 +280,38 @@ require_once __DIR__ . '/../includes/header.php';
                     <!-- PHƯƠNG THỨC THANH TOÁN -->
                     <h6 class="fw-bold text-navy mb-3"><i class="bi bi-credit-card text-primary me-2"></i> Phương Thức Thanh Toán</h6>
                     
-                    <div class="mb-4">
-                        <div class="form-check p-3 border rounded-3 mb-2">
-                            <input class="form-check-input" type="radio" name="phuong_thuc_thanh_toan" id="pay_cash" value="Tiền mặt" checked>
-                            <label class="form-check-label fw-semibold ms-2" for="pay_cash">
+                    <div class="mb-4 d-flex flex-column gap-2">
+                        <label class="payment-option-card d-flex align-items-start gap-2 mb-0" for="pay_cash">
+                            <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="phuong_thuc_thanh_toan" id="pay_cash" value="Tiền mặt" checked>
+                            <span class="fw-semibold">
                                 <i class="bi bi-cash-stack text-success me-1"></i> Thanh toán tiền mặt tại sân
                                 <small class="text-muted d-block fw-normal">Thanh toán trực tiếp cho ban quản lý khi nhận sân</small>
-                            </label>
-                        </div>
+                            </span>
+                        </label>
 
-                        <div class="form-check p-3 border rounded-3 mb-2">
-                            <input class="form-check-input" type="radio" name="phuong_thuc_thanh_toan" id="pay_bank" value="Chuyển khoản">
-                            <label class="form-check-label fw-semibold ms-2" for="pay_bank">
+                        <label class="payment-option-card d-flex align-items-start gap-2 mb-0" for="pay_bank">
+                            <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="phuong_thuc_thanh_toan" id="pay_bank" value="Chuyển khoản">
+                            <span class="fw-semibold">
                                 <i class="bi bi-qr-code text-primary me-1"></i> Chuyển khoản VietQR nhanh
                                 <small class="text-muted d-block fw-normal">Quét mã QR qua app ngân hàng tức thì</small>
-                            </label>
-                        </div>
+                            </span>
+                        </label>
 
-                        <div class="form-check p-3 border rounded-3 mb-2">
-                            <input class="form-check-input" type="radio" name="phuong_thuc_thanh_toan" id="pay_momo" value="Momo">
-                            <label class="form-check-label fw-semibold ms-2" for="pay_momo">
+                        <label class="payment-option-card d-flex align-items-start gap-2 mb-0" for="pay_momo">
+                            <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="phuong_thuc_thanh_toan" id="pay_momo" value="Momo">
+                            <span class="fw-semibold">
                                 <i class="bi bi-wallet2 text-danger me-1"></i> Ví điện tử MoMo
-                            </label>
-                        </div>
+                                <small class="text-muted d-block fw-normal">Xác nhận đơn nhanh qua ví điện tử MoMo</small>
+                            </span>
+                        </label>
 
-                        <div class="form-check p-3 border rounded-3">
-                            <input class="form-check-input" type="radio" name="phuong_thuc_thanh_toan" id="pay_vnpay" value="VNPay">
-                            <label class="form-check-label fw-semibold ms-2" for="pay_vnpay">
+                        <label class="payment-option-card d-flex align-items-start gap-2 mb-0" for="pay_vnpay">
+                            <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="phuong_thuc_thanh_toan" id="pay_vnpay" value="VNPay">
+                            <span class="fw-semibold">
                                 <i class="bi bi-credit-card-2-front text-info me-1"></i> Cổng thanh toán VNPAY
-                            </label>
-                        </div>
+                                <small class="text-muted d-block fw-normal">Hỗ trợ thẻ ATM nội địa và QR ngân hàng</small>
+                            </span>
+                        </label>
                     </div>
 
                     <button type="submit" id="submitBookingBtn" class="btn btn-primary-pitch w-100 py-3 fs-5 fw-bold shadow">
@@ -300,6 +326,38 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </form>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const pitchEl = document.getElementById('san_bong_id');
+    const dateEl  = document.getElementById('ngay_dat');
+    const startEl = document.getElementById('gio_bat_dau');
+    const endEl   = document.getElementById('gio_ket_thuc');
+    const steps   = document.querySelectorAll('#bookingStepper .booking-step-item');
+    if (!steps.length) return;
+
+    function syncStepper() {
+        const hasPitch = pitchEl && pitchEl.value !== '';
+        const hasDate  = dateEl && dateEl.value !== '';
+        const hasTime  = startEl && endEl && startEl.value !== '' && endEl.value !== '' && endEl.value > startEl.value;
+        const states = [
+            hasPitch ? 'done' : 'active',
+            hasPitch && hasDate ? 'done' : (hasPitch ? 'active' : ''),
+            hasPitch && hasDate && hasTime ? 'done' : (hasPitch && hasDate ? 'active' : ''),
+            hasPitch && hasDate && hasTime ? 'active' : '',
+            hasPitch && hasDate && hasTime ? 'active' : ''
+        ];
+        steps.forEach(function(item, idx) {
+            item.classList.remove('active', 'done');
+            if (states[idx]) item.classList.add(states[idx]);
+        });
+    }
+    [pitchEl, dateEl, startEl, endEl].forEach(function(el) {
+        if (el) el.addEventListener('change', syncStepper);
+    });
+    syncStepper();
+});
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
 

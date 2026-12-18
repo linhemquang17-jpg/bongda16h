@@ -40,10 +40,10 @@ if (isAdmin()) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo isset($pageTitle) ? e($pageTitle) . ' - Quản Trị BongDa16h' : 'Quản Trị Hệ Thống - BongDa16h'; ?></title>
     
-    <!-- Google Fonts Inter -->
+    <!-- Google Fonts: Plus Jakarta Sans + Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     
     <!-- Bootstrap 5.3 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -56,17 +56,19 @@ if (isAdmin()) {
 <body>
 
 <div class="admin-wrapper">
+    <div class="admin-sidebar-backdrop" id="adminSidebarBackdrop"></div>
     <!-- SIDEBAR -->
     <aside class="admin-sidebar" id="adminSidebar">
         <a href="<?php echo BASE_URL; ?>/admin/<?php echo $isOwnerOnly ? 'doanh-thu-chu-san.php' : 'index.php'; ?>" class="admin-brand">
-            <span class="brand-icon" style="width:36px;height:36px;font-size:1.1rem;background:linear-gradient(135deg,#10b981,#047857);color:white;border-radius:8px;display:flex;align-items:center;justify-content:center;">
+            <span class="brand-icon" style="width:38px;height:38px;font-size:1.1rem;background:linear-gradient(135deg,#22c55e,#047857);color:white;border-radius:10px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(16,185,129,0.35);">
                 <i class="bi bi-shield-lock-fill"></i>
             </span>
-            <span>BongDa<span style="color:#10b981;">16h</span> <?php echo $isOwnerOnly ? 'Chủ Sân' : 'Admin'; ?></span>
+            <span>BongDa<span style="color:#4ade80;">16h</span> <small class="fw-normal opacity-75 fs-6"><?php echo $isOwnerOnly ? 'Chủ Sân' : 'Admin'; ?></small></span>
         </a>
 
         <ul class="admin-nav">
             <?php if ($isOwnerOnly): ?>
+                <li class="admin-nav-section">Tài chính chủ sân</li>
                 <li class="admin-nav-item">
                     <a href="<?php echo BASE_URL; ?>/admin/doanh-thu-chu-san.php" class="admin-nav-link <?php echo str_contains($adminUri, 'doanh-thu-chu-san.php') || str_contains($adminUri, 'chi-tiet-don.php') ? 'active' : ''; ?>">
                         <i class="bi bi-graph-up-arrow"></i>
@@ -80,12 +82,15 @@ if (isAdmin()) {
                     </a>
                 </li>
             <?php else: ?>
+            <li class="admin-nav-section">Tổng quan</li>
             <li class="admin-nav-item">
                 <a href="<?php echo BASE_URL; ?>/admin/index.php" class="admin-nav-link <?php echo str_ends_with($adminUri, 'admin/index.php') || str_ends_with($adminUri, 'admin/') ? 'active' : ''; ?>">
                     <i class="bi bi-speedometer2"></i>
-                    <span>Tổng quan (Dashboard)</span>
+                    <span>Dashboard Tổng quan</span>
                 </a>
             </li>
+
+            <li class="admin-nav-section">Vận hành &amp; Sân bóng</li>
             <li class="admin-nav-item">
                 <a href="<?php echo BASE_URL; ?>/admin/don-dat-san.php" class="admin-nav-link <?php echo str_contains($adminUri, 'don-dat-san.php') || str_contains($adminUri, 'chi-tiet-don.php') ? 'active' : ''; ?>">
                     <i class="bi bi-calendar-check"></i>
@@ -123,6 +128,14 @@ if (isAdmin()) {
                 </a>
             </li>
             <li class="admin-nav-item">
+                <a href="<?php echo BASE_URL; ?>/admin/tim-doi.php" class="admin-nav-link <?php echo str_contains($adminUri, 'tim-doi.php') ? 'active' : ''; ?>">
+                    <i class="bi bi-people-fill"></i>
+                    <span>Tìm đối đá bóng</span>
+                </a>
+            </li>
+
+            <li class="admin-nav-section">Tài chính &amp; Hoa hồng</li>
+            <li class="admin-nav-item">
                 <a href="<?php echo BASE_URL; ?>/admin/thanh-toan.php" class="admin-nav-link <?php echo str_contains($adminUri, 'thanh-toan.php') ? 'active' : ''; ?>">
                     <i class="bi bi-bar-chart-line"></i>
                     <span>Doanh thu &amp; Hoa hồng 2%</span>
@@ -135,18 +148,12 @@ if (isAdmin()) {
                         <span>Doanh thu theo Chủ sân</span>
                     </a>
                 </li>
-            <?php endif; ?>
-            <li class="admin-nav-item">
-                <a href="<?php echo BASE_URL; ?>/admin/tim-doi.php" class="admin-nav-link <?php echo str_contains($adminUri, 'tim-doi.php') ? 'active' : ''; ?>">
-                    <i class="bi bi-people-fill"></i>
-                    <span>Tìm đối đá bóng</span>
-                </a>
-            </li>
-            <?php if (isAdmin()): ?>
+
+                <li class="admin-nav-section">Hệ thống &amp; Tài khoản</li>
                 <li class="admin-nav-item">
                     <a href="<?php echo BASE_URL; ?>/admin/nguoi-dung.php" class="admin-nav-link <?php echo str_contains($adminUri, 'nguoi-dung.php') ? 'active' : ''; ?>">
                         <i class="bi bi-people"></i>
-                        <span>Người dùng & Phân quyền</span>
+                        <span>Người dùng &amp; Phân quyền</span>
                     </a>
                 </li>
                 <li class="admin-nav-item">

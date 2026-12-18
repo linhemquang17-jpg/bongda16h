@@ -50,14 +50,20 @@ $isCustomerAccount = ((int)($user['vai_tro_id'] ?? 0) === 3);
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Hồ sơ cá nhân</li>
-        </ol>
-    </nav>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Hồ sơ cá nhân</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold text-white mb-1"><i class="bi bi-person-badge-fill text-success me-2"></i>Tài Khoản &amp; Cài Đặt Cá Nhân</h2>
+        <p class="text-light text-opacity-75 small mb-0">Cập nhật thông tin liên hệ, bảo mật mật khẩu và quản lý quyền riêng tư tài khoản BongDa16h</p>
+    </div>
+</section>
+
+<div class="container pb-5">
 
     <div class="row g-4">
         <!-- CỘT THÔNG TIN TỔNG QUAN -->

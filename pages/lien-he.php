@@ -14,20 +14,20 @@ $cumSanList = $pdo->query("SELECT * FROM cum_san ORDER BY id ASC")->fetchAll();
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Liên hệ</li>
-        </ol>
-    </nav>
-
-    <div class="section-header">
-        <span class="section-badge">Hỗ trợ 24/7</span>
-        <h2 class="section-title">Liên Hệ Với Ban Quản Trị Sân</h2>
-        <p class="section-desc">Chúng tôi luôn sẵn sàng lắng nghe mọi góp ý và hỗ trợ bạn đặt sân bất cứ lúc nào</p>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Liên hệ hỗ trợ</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold text-white mb-1"><i class="bi bi-headset text-success me-2"></i>Liên Hệ Với Ban Quản Trị Sân</h2>
+        <p class="text-light text-opacity-75 small mb-0">Hỗ trợ đặt sân khẩn cấp, tìm đối giao lưu và hợp tác mở cụm sân trên toàn hệ thống</p>
     </div>
+</section>
+
+<div class="container pb-5">
 
     <div class="row g-4 mb-5">
         <div class="col-lg-4 col-md-6">

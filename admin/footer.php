@@ -17,10 +17,19 @@
     document.addEventListener('DOMContentLoaded', function() {
         const toggleBtn = document.getElementById('sidebarToggle');
         const sidebar = document.getElementById('adminSidebar');
+        const backdrop = document.getElementById('adminSidebarBackdrop');
+        function closeSidebar() {
+            if (sidebar) sidebar.classList.remove('show');
+            if (backdrop) backdrop.classList.remove('show');
+        }
         if (toggleBtn && sidebar) {
             toggleBtn.addEventListener('click', function() {
-                sidebar.classList.toggle('show');
+                const isOpen = sidebar.classList.toggle('show');
+                if (backdrop) backdrop.classList.toggle('show', isOpen);
             });
+        }
+        if (backdrop) {
+            backdrop.addEventListener('click', closeSidebar);
         }
     });
 </script>

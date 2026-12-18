@@ -46,26 +46,27 @@ $bookings = $stmt->fetchAll();
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Lịch sử đặt sân</li>
-        </ol>
-    </nav>
-
-    <div class="d-flex flex-wrap align-items-center justify-content-between mb-4">
-        <div>
-            <h3 class="fw-bold text-navy mb-1"><i class="bi bi-clock-history text-success me-2"></i> Lịch Sử Đặt Sân Của Bạn</h3>
-            <p class="text-muted mb-0">Theo dõi trạng thái các đơn đặt sân và thông tin thi đấu</p>
-        </div>
-        <div class="mt-3 mt-sm-0">
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Lịch sử đặt sân</li>
+            </ol>
+        </nav>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <h2 class="fw-bold text-white mb-1"><i class="bi bi-clock-history text-success me-2"></i>Lịch Sử Đặt Sân Của Bạn</h2>
+                <p class="text-light text-opacity-75 small mb-0">Theo dõi chi tiết mã đơn #BD16H, trạng thái xác nhận, thông tin thanh toán và lịch thi đấu</p>
+            </div>
             <a href="<?php echo BASE_URL; ?>/pages/dat-san.php" class="btn btn-primary-pitch">
                 <i class="bi bi-plus-circle me-1"></i> Đặt sân mới
             </a>
         </div>
     </div>
+</section>
+
+<div class="container pb-5">
 
     <!-- TABS LỌC TRẠNG THÁI -->
     <div class="card border-0 shadow-sm rounded-4 p-3 mb-4">

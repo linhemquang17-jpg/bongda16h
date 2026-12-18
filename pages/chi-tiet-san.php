@@ -101,15 +101,38 @@ try {
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/pages/san-bong.php" class="text-decoration-none">Danh sách sân</a></li>
-            <li class="breadcrumb-item active" aria-current="page"><?php echo e($pitch['ten_san']); ?></li>
-        </ol>
-    </nav>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/pages/san-bong.php">Danh sách sân</a></li>
+                <li class="breadcrumb-item active" aria-current="page"><?php echo e($pitch['ten_san']); ?></li>
+            </ol>
+        </nav>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge bg-success px-3 py-1 rounded-pill"><i class="bi bi-people-fill me-1"></i><?php echo e($pitch['ten_loai']); ?></span>
+                    <?php echo renderPitchStatusBadge($pitch['trang_thai']); ?>
+                </div>
+                <h2 class="fw-bold text-white mb-1"><?php echo e($pitch['ten_san']); ?></h2>
+                <div class="text-light text-opacity-75 small">
+                    <i class="bi bi-geo-alt-fill text-warning me-1"></i>
+                    <?php echo e($pitch['ten_cum_san']); ?> — <?php echo e($pitch['dia_chi']); ?>
+                </div>
+            </div>
+            <div class="text-md-end">
+                <div class="small text-light text-opacity-75">Giá thuê niêm yết</div>
+                <div class="fs-2 fw-bold text-warning tabular-nums lh-1">
+                    <?php echo formatCurrency($pitch['gia_theo_gio']); ?><span class="fs-6 fw-normal text-light text-opacity-75"> / giờ</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<div class="container pb-5">
 
     <div class="row g-4">
         <!-- BỘ SƯU TẬP ẢNH & CHI TIẾT SÂN -->
@@ -264,41 +287,80 @@ require_once __DIR__ . '/../includes/header.php';
                     Ngày đang xem: <strong><?php echo formatDate($viewDate); ?></strong>. Các khung giờ dưới đây đã có người đặt, quý khách vui lòng chọn các khung giờ còn lại khi đặt sân.
                 </p>
 
+                <?php
+                // Tạo danh sách khung giờ gợi ý còn trống dựa trên $bookedSlots thực tế trong Database
+                $presetSlots = [
+                    ['06:00', '07:30'], ['07:30', '09:00'], ['09:00', '10:30'],
+                    ['15:30', '17:00'], ['17:00', '18:30'], ['18:30', '20:00'], ['20:00', '21:30']
+                ];
+                $availablePresets = [];
+                foreach ($presetSlots as $ps) {
+                    $psStart = $ps[0] . ':00';
+                    $psEnd   = $ps[1] . ':00';
+                    $conflict = false;
+                    foreach ($bookedSlots as $bs) {
+                        if ($bs['gio_bat_dau'] < $psEnd && $bs['gio_ket_thuc'] > $psStart) {
+                            $conflict = true;
+                            break;
+                        }
+                    }
+                    if (!$conflict) {
+                        $availablePresets[] = $ps;
+                    }
+                }
+                ?>
+
                 <?php if (empty($bookedSlots)): ?>
-                    <div class="alert alert-success d-flex align-items-center mb-0">
+                    <div class="alert alert-success d-flex align-items-center mb-3">
                         <i class="bi bi-check-circle-fill me-2 fs-5"></i>
-                        <div>Hôm nay sân chưa có lịch đặt nào. Tất cả các khung giờ từ <strong><?php echo substr($pitch['gio_mo_cua'] ?? '06:00', 0, 5); ?></strong> đến <strong><?php echo substr($pitch['gio_dong_cua'] ?? '22:00', 0, 5); ?></strong> đều đang trống!</div>
+                        <div>Ngày <strong><?php echo formatDate($viewDate); ?></strong> sân chưa có lịch đặt nào. Tất cả khung giờ từ <strong><?php echo substr($pitch['gio_mo_cua'] ?? '06:00', 0, 5); ?></strong> đến <strong><?php echo substr($pitch['gio_dong_cua'] ?? '22:00', 0, 5); ?></strong> đều đang trống!</div>
                     </div>
                 <?php else: ?>
-                    <div class="d-flex flex-wrap">
-                        <?php foreach ($bookedSlots as $slot): ?>
-                            <div class="timeline-slot-badge slot-booked">
-                                <i class="bi bi-clock-fill me-1"></i>
-                                <?php echo substr($slot['gio_bat_dau'], 0, 5); ?> - <?php echo substr($slot['gio_ket_thuc'], 0, 5); ?>
-                                <span class="badge bg-secondary ms-1"><?php echo e($slot['trang_thai_dat']); ?></span>
-                            </div>
-                        <?php endforeach; ?>
+                    <div class="mb-3">
+                        <div class="small fw-bold text-danger mb-2"><i class="bi bi-lock-fill me-1"></i> Khung giờ đã có người đặt:</div>
+                        <div class="d-flex flex-wrap">
+                            <?php foreach ($bookedSlots as $slot): ?>
+                                <div class="timeline-slot-badge slot-booked">
+                                    <i class="bi bi-clock-fill"></i>
+                                    <?php echo substr($slot['gio_bat_dau'], 0, 5); ?> - <?php echo substr($slot['gio_ket_thuc'], 0, 5); ?>
+                                    <span class="badge bg-danger bg-opacity-75 ms-1"><?php echo e($slot['trang_thai_dat']); ?></span>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <?php if (!empty($availablePresets)): ?>
+                    <div class="pt-2 border-top">
+                        <div class="small fw-bold text-success mb-2"><i class="bi bi-check-circle-fill me-1"></i> Khung giờ gợi ý còn trống (bấm để chọn nhanh):</div>
+                        <div class="d-flex flex-wrap">
+                            <?php foreach ($availablePresets as $ap): ?>
+                                <button type="button" class="timeline-slot-badge slot-available quick-slot-pick" data-start="<?php echo $ap[0]; ?>" data-end="<?php echo $ap[1]; ?>">
+                                    <i class="bi bi-plus-circle"></i> <?php echo $ap[0]; ?> - <?php echo $ap[1]; ?>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
                 <?php endif; ?>
             </div>
         </div>
 
-        <!-- CỘT BÊN PHẢI: ĐẶT SÂN NHANH -->
+        <!-- CỘT BÊN PHẢI: ĐẶT SÂN NHANH + TẠM TÍNH CHI PHÍ -->
         <div class="col-lg-4">
             <div class="card border-0 shadow-sm rounded-4 p-4 sticky-top" style="top: 90px;">
                 <h5 class="fw-bold mb-3 text-navy"><i class="bi bi-lightning-charge-fill text-warning me-1"></i> Đặt Sân Nhanh</h5>
-                
-                <form action="<?php echo BASE_URL; ?>/pages/dat-san.php" method="GET">
+
+                <form action="<?php echo BASE_URL; ?>/pages/dat-san.php" method="GET" id="quickBookForm" data-hourly-rate="<?php echo (float)$pitch['gia_theo_gio']; ?>">
                     <input type="hidden" name="san_bong_id" value="<?php echo (int)$pitch['id']; ?>">
-                    
+
                     <div class="mb-3">
                         <label class="form-label small fw-semibold text-muted">Sân đã chọn</label>
-                        <input type="text" class="form-control" value="<?php echo e($pitch['ten_san']); ?>" readonly>
+                        <input type="text" class="form-control bg-light fw-semibold" value="<?php echo e($pitch['ten_san']); ?>" readonly>
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold text-muted">Đơn giá</label>
-                        <input type="text" class="form-control fw-bold text-success" value="<?php echo formatCurrency($pitch['gia_theo_gio']); ?> / giờ" readonly>
+                        <label class="form-label small fw-semibold text-muted">Đơn giá niêm yết</label>
+                        <input type="text" class="form-control bg-light fw-bold text-success tabular-nums" value="<?php echo formatCurrency($pitch['gia_theo_gio']); ?> / giờ" readonly>
                     </div>
 
                     <div class="mb-3">
@@ -306,22 +368,30 @@ require_once __DIR__ . '/../includes/header.php';
                         <input type="date" name="ngay_dat" class="form-control" value="<?php echo e($viewDate); ?>" min="<?php echo date('Y-m-d'); ?>" required>
                     </div>
 
-                    <div class="row g-2 mb-4">
+                    <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-muted">Giờ bắt đầu</label>
-                            <input type="time" name="gio_bat_dau" class="form-control" value="17:00" required>
+                            <input type="time" name="gio_bat_dau" id="quickStart" class="form-control" value="17:00" step="900" required>
                         </div>
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-muted">Giờ kết thúc</label>
-                            <input type="time" name="gio_ket_thuc" class="form-control" value="18:30" required>
+                            <input type="time" name="gio_ket_thuc" id="quickEnd" class="form-control" value="18:30" step="900" required>
                         </div>
+                    </div>
+
+                    <div class="p-3 rounded-3 bg-success-subtle border border-success-subtle d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            <small class="text-success fw-semibold d-block">Chi phí sân dự kiến</small>
+                            <small class="text-muted" id="quickDurationLabel">1.5 giờ (90 phút)</small>
+                        </div>
+                        <strong class="fs-5 text-success tabular-nums" id="quickEstimateTotal"><?php echo formatCurrency((float)$pitch['gia_theo_gio'] * 1.5); ?></strong>
                     </div>
 
                     <button type="submit" class="btn btn-primary-pitch w-100 py-2 fs-6 mb-2">
                         Tiếp tục đặt sân <i class="bi bi-arrow-right ms-1"></i>
                     </button>
-                    
-                    <a href="<?php echo BASE_URL; ?>/pages/tim-doi-bong.php?san_id=<?php echo (int)$pitch['id']; ?>" class="btn btn-outline-success w-100 py-2 fs-6">
+
+                    <a href="<?php echo BASE_URL; ?>/pages/tim-doi-bong.php?san_id=<?php echo (int)$pitch['id']; ?>" class="btn btn-outline-pitch w-100 py-2 fs-6">
                         <i class="bi bi-people-fill me-1"></i> Tìm đối quanh sân này
                     </a>
                 </form>
@@ -346,5 +416,47 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('quickBookForm');
+    const startEl = document.getElementById('quickStart');
+    const endEl = document.getElementById('quickEnd');
+    const totalEl = document.getElementById('quickEstimateTotal');
+    const durEl = document.getElementById('quickDurationLabel');
+    if (!form || !startEl || !endEl) return;
+
+    const rate = parseFloat(form.dataset.hourlyRate || '0');
+    function updateQuickEstimate() {
+        const sParts = (startEl.value || '').split(':');
+        const eParts = (endEl.value || '').split(':');
+        if (sParts.length < 2 || eParts.length < 2) return;
+        const mins = (parseInt(eParts[0], 10) * 60 + parseInt(eParts[1], 10)) - (parseInt(sParts[0], 10) * 60 + parseInt(sParts[1], 10));
+        if (mins >= 30 && rate > 0) {
+            const hrs = mins / 60;
+            const total = Math.round(hrs * rate);
+            totalEl.textContent = new Intl.NumberFormat('vi-VN').format(total) + ' đ';
+            durEl.textContent = (Math.round(hrs * 100) / 100) + ' giờ (' + mins + ' phút)';
+        } else {
+            totalEl.textContent = '0 đ';
+            durEl.textContent = 'Chọn khung giờ tối thiểu 30 phút';
+        }
+    }
+
+    startEl.addEventListener('change', updateQuickEstimate);
+    endEl.addEventListener('change', updateQuickEstimate);
+    document.querySelectorAll('.quick-slot-pick').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            startEl.value = this.dataset.start;
+            endEl.value = this.dataset.end;
+            updateQuickEstimate();
+            if (typeof showToast === 'function') {
+                showToast('success', 'Đã chọn nhanh khung giờ ' + this.dataset.start + ' - ' + this.dataset.end);
+            }
+        });
+    });
+    updateQuickEstimate();
+});
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

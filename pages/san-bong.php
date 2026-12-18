@@ -196,14 +196,27 @@ foreach ($cumSanList as $cItem) {
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Tìm kiếm & Danh sách sân bóng</li>
-        </ol>
-    </nav>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Tìm kiếm &amp; Danh sách sân bóng</li>
+            </ol>
+        </nav>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <h2 class="fw-bold text-white mb-1"><i class="bi bi-grid-3x3-gap-fill text-success me-2"></i>Khám Phá Hệ Thống Sân Bóng</h2>
+                <p class="text-light text-opacity-75 small mb-0">Tìm kiếm sân toàn khu vực theo tên sân, địa chỉ, loại sân 5/7 người, ngày đá và kiểm tra khung giờ trống tức thì.</p>
+            </div>
+            <span class="badge bg-success bg-opacity-25 border border-success text-white px-3 py-2 rounded-pill">
+                Tìm thấy <strong><?php echo (int)$totalRecords; ?></strong> sân phù hợp
+            </span>
+        </div>
+    </div>
+</section>
+
+<div class="container pb-5">
 
     <?php if (!empty($timeFilterError)): ?>
         <div class="alert alert-warning border-0 shadow-sm rounded-3 mb-4">

@@ -157,14 +157,20 @@ $allSanBong = $pdo->query("SELECT id, ten_san, cum_san_id FROM san_bong ORDER BY
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <!-- Breadcrumb -->
-    <nav aria-label="breadcrumb" class="mb-3">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Tìm đối đá bóng</li>
-        </ol>
-    </nav>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Tìm đối đá bóng</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold text-white mb-1"><i class="bi bi-people-fill text-success me-2"></i>Tìm Đối Đá Bóng Quanh Khu Vực</h2>
+        <p class="text-light text-opacity-75 small mb-0">Kết nối đội bóng cùng trình độ, lọc theo khu vực, bán kính gần sân và ghép trận giao lưu nhanh chóng</p>
+    </div>
+</section>
+
+<div class="container pb-5">
 
     <?php renderFlash(); ?>
 

@@ -98,10 +98,15 @@ try {
 // 3. Doanh thu & Hoa hồng 2% thực tế từ Database (loại trừ đơn hủy & hoàn tiền)
 $totalCommission = 0.0;
 $totalOwnerNet   = 0.0;
+$todayRevenue    = 0.0;
+$monthRevenue    = 0.0;
+$dashChartData   = ['labels' => [], 'revenue' => [], 'commission' => [], 'owner_net' => [], 'orders' => []];
 try {
     if (function_exists('getRevenueKpiStats')) {
         $revKpi          = getRevenueKpiStats($pdo);
         $validRevenue    = (float)$revKpi['total_revenue'];
+        $todayRevenue    = (float)($revKpi['today_revenue'] ?? 0);
+        $monthRevenue    = (float)($revKpi['month_revenue'] ?? 0);
         $totalCommission = (float)$revKpi['total_commission'];
         $totalOwnerNet   = (float)$revKpi['total_owner_net'];
     } else {
@@ -114,6 +119,9 @@ try {
         ")->fetchColumn();
         $totalCommission = round($validRevenue * 0.02, 2);
         $totalOwnerNet   = round($validRevenue - $totalCommission, 2);
+    }
+    if (function_exists('getRevenueChartSeries')) {
+        $dashChartData = getRevenueChartSeries($pdo, 'day');
     }
 } catch (Throwable $e) {
     $dbWarnings[] = "Lỗi bảng thanh toán: " . $e->getMessage();
@@ -182,14 +190,20 @@ require_once __DIR__ . '/header.php';
     </div>
 <?php endif; ?>
 
-<div class="d-flex align-items-center justify-content-between mb-4">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
     <div>
         <h3 class="fw-bold text-navy mb-1">Bảng Điều Khiển Tổng Quan</h3>
-        <p class="text-muted mb-0">Theo dõi hoạt động kinh doanh sân bóng và lịch đặt sân thời gian thực</p>
+        <p class="text-muted small mb-0">Theo dõi hoạt động kinh doanh sân bóng, doanh thu thực tế, hoa hồng 2% và lịch thi đấu theo thời gian thực</p>
     </div>
-    <div>
-        <span class="badge bg-light text-dark border p-2">
-            <i class="bi bi-calendar3 me-1 text-primary"></i> Hôm nay: <?php echo date('d/m/Y'); ?>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <a href="<?php echo BASE_URL; ?>/admin/thanh-toan.php" class="btn btn-primary-pitch btn-sm">
+            <i class="bi bi-bar-chart-line me-1"></i> Báo cáo Doanh thu
+        </a>
+        <a href="<?php echo BASE_URL; ?>/admin/san-bong.php" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-grid-3x3-gap me-1"></i> Quản lý sân
+        </a>
+        <span class="badge bg-white text-dark border px-3 py-2 rounded-3 shadow-sm">
+            <i class="bi bi-calendar3 me-1 text-success"></i> <?php echo date('d/m/Y'); ?>
         </span>
     </div>
 </div>
@@ -197,49 +211,82 @@ require_once __DIR__ . '/header.php';
 <!-- STAT CARDS -->
 <div class="row g-4 mb-4">
     <div class="col-xl-3 col-md-6">
-        <div class="stat-card">
+        <div class="stat-card h-100 border-start border-4 border-success">
             <div class="stat-icon green">
                 <i class="bi bi-currency-dollar"></i>
             </div>
             <div>
                 <div class="stat-value text-success"><?php echo formatCurrency($validRevenue); ?></div>
-                <div class="stat-label">Doanh thu (HH 2%: <strong class="text-warning"><?php echo formatCurrency($totalCommission); ?></strong>)</div>
+                <div class="stat-label">Tổng doanh thu (Tháng này: <strong><?php echo formatCurrency($monthRevenue); ?></strong>)</div>
             </div>
         </div>
     </div>
 
     <div class="col-xl-3 col-md-6">
-        <div class="stat-card">
+        <div class="stat-card h-100 border-start border-4 border-warning">
             <div class="stat-icon orange">
-                <i class="bi bi-clock-history"></i>
+                <i class="bi bi-percent"></i>
             </div>
             <div>
-                <div class="stat-value text-warning"><?php echo $pendingBookings; ?></div>
-                <div class="stat-label">Đơn chờ xác nhận</div>
+                <div class="stat-value text-warning"><?php echo formatCurrency($totalCommission); ?></div>
+                <div class="stat-label">Hoa hồng 2% · Chủ sân nhận: <strong class="text-success"><?php echo formatCurrency($totalOwnerNet); ?></strong></div>
             </div>
         </div>
     </div>
 
     <div class="col-xl-3 col-md-6">
-        <div class="stat-card">
+        <div class="stat-card h-100 border-start border-4 border-primary">
             <div class="stat-icon blue">
                 <i class="bi bi-calendar-check"></i>
             </div>
             <div>
-                <div class="stat-value text-primary"><?php echo $totalBookings; ?></div>
-                <div class="stat-label">Tổng lượt đặt sân</div>
+                <div class="stat-value text-primary"><?php echo $totalBookings; ?> đơn</div>
+                <div class="stat-label">Chờ xác nhận: <strong class="text-warning"><?php echo $pendingBookings; ?></strong> · Hôm nay: <strong><?php echo count($todayList); ?></strong></div>
             </div>
         </div>
     </div>
 
     <div class="col-xl-3 col-md-6">
-        <div class="stat-card">
+        <div class="stat-card h-100 border-start border-4" style="border-color: #7c3aed !important;">
             <div class="stat-icon purple">
                 <i class="bi bi-grid"></i>
             </div>
             <div>
                 <div class="stat-value text-purple"><?php echo $totalPitches; ?> sân</div>
-                <div class="stat-label"><?php echo $totalComplexes; ?> cụm sân bóng</div>
+                <div class="stat-label"><?php echo $totalComplexes; ?> cụm sân · <?php echo $totalUsers; ?> tài khoản</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- BIỂU ĐỒ DOANH THU & TỶ LỆ ĐƠN ĐẶT SÂN (DỮ LIỆU THỰC TẾ 100%) -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-8">
+        <div class="admin-card h-100 mb-0">
+            <div class="admin-card-header">
+                <span><i class="bi bi-graph-up-arrow text-success me-2"></i> Biểu Đồ Doanh Thu &amp; Hoa Hồng 14 Ngày Gần Nhất</span>
+                <a href="<?php echo BASE_URL; ?>/admin/thanh-toan.php" class="btn btn-sm btn-outline-success">Xem chi tiết theo Ngày/Tuần/Tháng/Năm</a>
+            </div>
+            <div class="admin-card-body">
+                <div style="height: 270px; position: relative;">
+                    <canvas id="dashboardRevenueChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="admin-card h-100 mb-0">
+            <div class="admin-card-header">
+                <span><i class="bi bi-pie-chart-fill text-primary me-2"></i> Phân Bổ Đơn Đặt Sân</span>
+                <span class="badge bg-light text-dark border"><?php echo $totalBookings; ?> đơn</span>
+            </div>
+            <div class="admin-card-body d-flex flex-column justify-content-center">
+                <div style="height: 220px; position: relative;">
+                    <canvas id="dashboardOrderChart"></canvas>
+                </div>
+                <div class="small text-muted text-center mt-2">
+                    Hôm nay thu: <strong class="text-success"><?php echo formatCurrency($todayRevenue); ?></strong>
+                </div>
             </div>
         </div>
     </div>
@@ -374,6 +421,92 @@ require_once __DIR__ . '/header.php';
         </div>
     </div>
 </div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (typeof Chart === 'undefined') return;
+    const revCanvas = document.getElementById('dashboardRevenueChart');
+    const chartPayload = <?php echo json_encode($dashChartData, JSON_UNESCAPED_UNICODE); ?>;
+    if (revCanvas && chartPayload && Array.isArray(chartPayload.labels)) {
+        new Chart(revCanvas, {
+            type: 'bar',
+            data: {
+                labels: chartPayload.labels,
+                datasets: [
+                    {
+                        label: 'Chủ sân nhận (98%)',
+                        data: chartPayload.owner_net || [],
+                        backgroundColor: 'rgba(16, 185, 129, 0.78)',
+                        borderRadius: 6,
+                        stack: 'rev'
+                    },
+                    {
+                        label: 'Hoa hồng website (2%)',
+                        data: chartPayload.commission || [],
+                        backgroundColor: 'rgba(245, 158, 11, 0.9)',
+                        borderRadius: 6,
+                        stack: 'rev'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'top' },
+                    tooltip: {
+                        callbacks: {
+                            label: function (ctx) {
+                                return ctx.dataset.label + ': ' + new Intl.NumberFormat('vi-VN').format(ctx.parsed.y || 0) + ' đ';
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: { stacked: true, grid: { display: false } },
+                    y: {
+                        stacked: true,
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function (v) { return new Intl.NumberFormat('vi-VN').format(v) + ' đ'; }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    const orderCanvas = document.getElementById('dashboardOrderChart');
+    if (orderCanvas) {
+        new Chart(orderCanvas, {
+            type: 'doughnut',
+            data: {
+                labels: ['Chờ xác nhận', 'Đã xác nhận', 'Đã hoàn thành', 'Đã hủy'],
+                datasets: [{
+                    data: [
+                        <?php echo (int)$pendingBookings; ?>,
+                        <?php echo (int)$confirmedBookings; ?>,
+                        <?php echo (int)$completedBookings; ?>,
+                        <?php echo (int)$canceledBookings; ?>
+                    ],
+                    backgroundColor: ['#f59e0b', '#3b82f6', '#10b981', '#ef4444'],
+                    borderWidth: 2,
+                    borderColor: '#ffffff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '64%',
+                plugins: {
+                    legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12 } }
+                }
+            }
+        });
+    }
+});
+</script>
 
 <?php require_once __DIR__ . '/footer.php'; ?>
 

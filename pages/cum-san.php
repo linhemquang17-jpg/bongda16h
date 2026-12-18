@@ -27,19 +27,20 @@ try {
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="container py-4">
-    <nav aria-label="breadcrumb" class="mb-4">
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php" class="text-decoration-none">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Cụm sân thể thao</li>
-        </ol>
-    </nav>
-
-    <div class="section-header">
-        <span class="section-badge">Hệ thống sân bãi</span>
-        <h2 class="section-title">Các Cụm Sân Bóng Đá Hàng Đầu</h2>
-        <p class="section-desc">Hệ thống cụm sân phủ sóng tại các trục đường chính, dễ dàng di chuyển và bãi đỗ xe rộng rãi</p>
+<section class="page-hero-bar">
+    <div class="container">
+        <nav aria-label="breadcrumb" class="mb-2">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="<?php echo BASE_URL; ?>/index.php">Trang chủ</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Cụm sân thể thao</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold text-white mb-1"><i class="bi bi-geo-alt-fill text-success me-2"></i>Hệ Thống Cụm Sân Bóng Đá Đối Tác</h2>
+        <p class="text-light text-opacity-75 small mb-0">Các cụm sân phủ sóng tại trục đường chính, bãi đỗ xe rộng rãi và chỉ đường Google Maps chính xác</p>
     </div>
+</section>
+
+<div class="container pb-5">
 
     <div class="row g-4">
         <?php foreach ($cumSanList as $cum): 
