@@ -54,7 +54,8 @@ Desktop.ini
 # --- Log & Cache ---
 *.log
 error_log
-logs/
+logs/*
+!logs/.htaccess
 cache/
 tmp/
 temp/
