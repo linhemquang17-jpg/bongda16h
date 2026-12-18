@@ -66,54 +66,58 @@ jobs:
           fi
 
           if [ $HAS_ERROR -eq 1 ]; then
-            echo "=================================================="
-            echo "HUONG DAN KHAC PHUC:"
-            echo "1. Truy cap: https://github.com/linhemquang17-jpg/bongda16h/settings/secrets/actions"
-            echo "2. Bam 'New repository secret' de them cac secret con thieu."
-            echo "=================================================="
             exit 1
           fi
-          echo "[OK] Toan bo cau hinh hop le, bat dau ket noi FTP..."
+          echo "[OK] Toan bo cau hinh hop le, bat dau chuan bi goi deploy..."
 
-      - name: Dong bo code len Hosting InfinityFree qua FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          port: 21
-          protocol: ftps
-          security: loose
-          timeout: 120000
-          local-dir: ./
-          server-dir: /htdocs/
-          state-name: .ftp-deploy-sync-state-v2.json
-          dangerous-clean-slate: false
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/.github*/**
-            **/.vscode*/**
-            **/ANH_CHUP_WEBSITE/**
-            **/BAO_CAO_DO_AN_WEBSITE_DAT_SAN_BONG/**
-            **/BAO_CAO_DO_AN_DAT_SAN_BO*
-            **/*.docx
-            **/*.pdf
-            **/*.sql
-            **/*.ps1
-            **/*.zip
-            **/*.rar
-            **/*.bat
-            database/**
-            sql/**
-            content_p*.json
-            create_ps1_builder.php
-            make_content_p1.php
-            README*.md
-            .gitignore
-            config/database.local.*
-            .env*
-            logs/*.log
-            uploads/san_bong/**
-            node_modules/**
-            vendor/**
+      - name: Cai dat lftp va dong bo toan bo 57 file len /htdocs/ (an toan, tu dong retry)
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp > /dev/null
+
+          # Tao thu muc goi sach chi chua dung ma nguon san pham (khong chua file rac, sql, bao cao, anh cu)
+          rm -rf /tmp/deploy_pkg
+          mkdir -p /tmp/deploy_pkg
+
+          cp index.php /tmp/deploy_pkg/
+          cp -r actions admin assets config includes logs pages uploads /tmp/deploy_pkg/
+
+          # Loai bo file nhay cam / khong can thiet khoi goi deploy (khong dong cham uploads/san_bong tren hosting)
+          rm -f /tmp/deploy_pkg/config/database.local.*
+          rm -f /tmp/deploy_pkg/logs/*.log
+          rm -rf /tmp/deploy_pkg/uploads/san_bong
+
+          FILE_COUNT=$(find /tmp/deploy_pkg -type f | wc -l)
+          echo "Tong so file san pham se dong bo len /htdocs/: $FILE_COUNT"
+
+          # Chay lftp mirror tuan tu (--parallel=1) co tu dong retry khi InfinityFree reset socket,
+          # KHONG dung --delete de bao toan 100% du lieu va anh uploads/san_bong/ tren hosting
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<'EOF'
+          set cmd:fail-exit true
+          set ftp:ssl-allow true
+          set ftp:ssl-force false
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate no
+          set ftp:passive-mode true
+          set net:timeout 30
+          set net:max-retries 6
+          set net:reconnect-interval-base 3
+          set net:reconnect-interval-multiplier 1
+          mirror --reverse --overwrite --ignore-time --parallel=1 --verbose /tmp/deploy_pkg /htdocs
+          ls /htdocs/index.php
+          ls /htdocs/admin/index.php
+          ls /htdocs/admin/diagnostics.php
+          ls /htdocs/includes/error_logger.php
+          ls /htdocs/includes/revenue_commission.php
+          ls /htdocs/includes/account_deletion.php
+          ls /htdocs/assets/js/booking.js
+          ls /htdocs/logs/.htaccess
+          bye
+          EOF
+
+          echo "[OK] Da dong bo day du $FILE_COUNT file va xac minh thanh cong tren /htdocs/!"
