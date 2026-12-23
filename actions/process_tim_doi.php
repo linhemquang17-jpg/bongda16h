@@ -71,19 +71,28 @@ if ($action === 'add') {
     $kinhDo = null;
     $viDo = null;
     if ($cumSanId) {
-        $cStmt = $pdo->prepare("SELECT kinh_do, vi_do, ten_cum_san FROM cum_san WHERE id = ?");
-        $cStmt->execute([$cumSanId]);
-        $cumData = $cStmt->fetch();
-        if ($cumData) {
-            $kinhDo = $cumData['kinh_do'];
-            $viDo   = $cumData['vi_do'];
-            if (empty($khuVuc)) {
-                $khuVuc = $cumData['ten_cum_san'];
+        try {
+            $cStmt = $pdo->prepare("SELECT kinh_do, vi_do, ten_cum_san FROM cum_san WHERE id = ? LIMIT 1");
+            $cStmt->execute([$cumSanId]);
+            $cumData = $cStmt->fetch();
+            if ($cumData) {
+                $kinhDo = $cumData['kinh_do'] ?? null;
+                $viDo   = $cumData['vi_do'] ?? null;
+                if (empty($khuVuc)) {
+                    $khuVuc = $cumData['ten_cum_san'] ?? '';
+                }
+            }
+        } catch (Throwable $e) {
+            if (function_exists('bongdaLogError')) {
+                bongdaLogError('SQL_TIM_DOI_ADD_CUM', $e->getMessage(), __FILE__, __LINE__);
             }
         }
     }
 
-    $nguoiDungId = $currentUser ? (int)$currentUser['id'] : null;
+    $nguoiDungId = $currentUser ? (int)($currentUser['id'] ?? 0) : null;
+    if ($nguoiDungId <= 0) {
+        $nguoiDungId = null;
+    }
 
     try {
         $stmt = $pdo->prepare("
@@ -118,8 +127,9 @@ if ($action === 'add') {
         $_SESSION['my_posted_match_ids'][] = $newId;
 
         setFlash('success', 'Đăng tin tìm đối thành công! Tin của bạn đã được hiển thị trên hệ thống.');
-    } catch (Exception $e) {
-        setFlash('danger', 'Lỗi khi đăng tin: ' . $e->getMessage());
+    } catch (Throwable $e) {
+        $ref = function_exists('bongdaLogError') ? bongdaLogError('SQL_TIM_DOI_ADD', $e->getMessage(), __FILE__, __LINE__) : 'ERR';
+        setFlash('danger', "Không thể đăng tin lúc này (Mã lỗi: {$ref}). Vui lòng thử lại sau!");
     }
 
     header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
@@ -136,28 +146,29 @@ if ($action === 'add') {
         exit;
     }
 
-    $chk = $pdo->prepare("SELECT * FROM tim_doi_bong WHERE id = ?");
-    $chk->execute([$id]);
-    $post = $chk->fetch();
-
-    if (!$post) {
-        setFlash('danger', 'Tin không tồn tại!');
-        header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
-        exit;
-    }
-
-    if (!canManageMatchPost($post, $currentUser)) {
-        setFlash('danger', 'Bạn không có quyền thay đổi trạng thái tin này!');
-        header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
-        exit;
-    }
-
     try {
+        $chk = $pdo->prepare("SELECT * FROM tim_doi_bong WHERE id = ? LIMIT 1");
+        $chk->execute([$id]);
+        $post = $chk->fetch();
+
+        if (!$post) {
+            setFlash('danger', 'Tin không tồn tại!');
+            header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
+            exit;
+        }
+
+        if (!function_exists('canManageMatchPost') || !canManageMatchPost($post, $currentUser)) {
+            setFlash('danger', 'Bạn không có quyền thay đổi trạng thái tin này!');
+            header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
+            exit;
+        }
+
         $stmt = $pdo->prepare("UPDATE tim_doi_bong SET trang_thai = ? WHERE id = ?");
         $stmt->execute([$status, $id]);
         setFlash('success', 'Cập nhật trạng thái tin thành công: "' . e($status) . '"');
-    } catch (Exception $e) {
-        setFlash('danger', 'Lỗi cập nhật: ' . $e->getMessage());
+    } catch (Throwable $e) {
+        $ref = function_exists('bongdaLogError') ? bongdaLogError('SQL_TIM_DOI_UPDATE', $e->getMessage(), __FILE__, __LINE__) : 'ERR';
+        setFlash('danger', "Không thể cập nhật trạng thái tin (Mã lỗi: {$ref}).");
     }
 
     // Nếu gọi từ admin
@@ -172,27 +183,28 @@ if ($action === 'add') {
 } elseif ($action === 'delete') {
     $id = (int)($_POST['id'] ?? 0);
 
-    $chk = $pdo->prepare("SELECT * FROM tim_doi_bong WHERE id = ?");
-    $chk->execute([$id]);
-    $post = $chk->fetch();
-
-    if (!$post) {
-        setFlash('danger', 'Tin không tồn tại!');
-        header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
-        exit;
-    }
-
-    if (!canManageMatchPost($post, $currentUser)) {
-        setFlash('danger', 'Bạn không có quyền xóa tin này!');
-        header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
-        exit;
-    }
-
     try {
+        $chk = $pdo->prepare("SELECT * FROM tim_doi_bong WHERE id = ? LIMIT 1");
+        $chk->execute([$id]);
+        $post = $chk->fetch();
+
+        if (!$post) {
+            setFlash('danger', 'Tin không tồn tại!');
+            header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
+            exit;
+        }
+
+        if (!function_exists('canManageMatchPost') || !canManageMatchPost($post, $currentUser)) {
+            setFlash('danger', 'Bạn không có quyền xóa tin này!');
+            header('Location: ' . BASE_URL . '/pages/tim-doi-bong.php');
+            exit;
+        }
+
         $pdo->prepare("DELETE FROM tim_doi_bong WHERE id = ?")->execute([$id]);
         setFlash('success', 'Đã xóa tin tìm đối thành công!');
-    } catch (Exception $e) {
-        setFlash('danger', 'Lỗi khi xóa: ' . $e->getMessage());
+    } catch (Throwable $e) {
+        $ref = function_exists('bongdaLogError') ? bongdaLogError('SQL_TIM_DOI_DELETE', $e->getMessage(), __FILE__, __LINE__) : 'ERR';
+        setFlash('danger', "Không thể xóa tin tìm đối (Mã lỗi: {$ref}).");
     }
 
     if (!empty($_POST['from_admin'])) {
