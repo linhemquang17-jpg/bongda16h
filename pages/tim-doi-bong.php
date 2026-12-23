@@ -16,9 +16,31 @@ $hostNoPort  = preg_replace('/:\d+$/', '', $httpHostRaw);
 $isLocalEnv  = in_array($hostNoPort, ['localhost', '127.0.0.1'], true) || (php_sapi_name() === 'cli');
 
 if ($debugParam) {
-    @ini_set('display_errors', '0'); // Không in thô ra ngoài tránh lộ thông tin DB; hiển thị qua hộp debug đã che bí mật bên dưới
+    @ini_set('display_errors', '0'); // Hiển thị qua hộp debug đã che bí mật, không lộ DB_PASS
     @ini_set('log_errors', '1');
     error_reporting(E_ALL & ~E_DEPRECATED & ~E_STRICT);
+    register_shutdown_function(function () {
+        $err = error_get_last();
+        if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+            $msg = (string)$err['message'];
+            if (defined('DB_PASS') && DB_PASS !== '') {
+                $msg = str_replace(DB_PASS, '***MASKED***', $msg);
+            }
+            if (defined('DB_USER') && DB_USER !== '' && strlen(DB_USER) >= 4) {
+                $msg = str_replace(DB_USER, '***MASKED***', $msg);
+            }
+            $msg = preg_replace('/(password|passwd|pwd|pass)\s*[:=]\s*[^\s;,&\'"\)]+/i', '$1=***MASKED***', $msg);
+            if (!headers_sent()) {
+                http_response_code(500);
+                header('Content-Type: text/html; charset=utf-8');
+            }
+            echo '<div style="font-family:sans-serif;max-width:720px;margin:30px auto;padding:20px;border:2px solid #dc2626;border-radius:10px;background:#fef2f2;color:#991b1b;">';
+            echo '<h3 style="margin-top:0;">[DEBUG] Fatal Error trên pages/tim-doi-bong.php</h3>';
+            echo '<p><strong>File:</strong> ' . htmlspecialchars(basename((string)$err['file']), ENT_QUOTES, 'UTF-8') . ' (dòng ' . (int)$err['line'] . ')</p>';
+            echo '<pre style="white-space:pre-wrap;word-break:break-word;background:#fff;padding:12px;border-radius:6px;border:1px solid #fecaca;">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</pre>';
+            echo '</div>';
+        }
+    });
 }
 
 $pageErrors = [];

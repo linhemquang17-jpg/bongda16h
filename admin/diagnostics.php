@@ -714,7 +714,11 @@ $criticalFiles = [
     'admin/san-bong.php',
     'admin/cum-san.php',
     'admin/don-dat-san.php',
-    'admin/chi-tiet-don.php'
+    'admin/chi-tiet-don.php',
+    'pages/tim-doi-bong.php',
+    'actions/process_tim_doi.php',
+    'includes/header.php',
+    'includes/footer.php'
 ];
 $rootBase = dirname(__DIR__);
 $missingFiles = [];
@@ -744,11 +748,11 @@ if (file_exists($logFilePath) && is_readable($logFilePath)) {
     </div>
     <div class="card-body">
         <?php if (empty($missingFiles)): ?>
-            <div class="alert alert-success mb-0 py-2 small">
-                <i class="bi bi-check-circle-fill me-1"></i> Toàn bộ các tệp PHP quan trọng của hệ thống và Admin đã được đồng bộ đầy đủ trên hosting.
+            <div class="alert alert-success mb-2 py-2 small">
+                <i class="bi bi-check-circle-fill me-1"></i> Toàn bộ các tệp PHP quan trọng của hệ thống, Admin và Tìm đối đã được đồng bộ đầy đủ trên hosting.
             </div>
         <?php else: ?>
-            <div class="alert alert-danger mb-0 small">
+            <div class="alert alert-danger mb-2 small">
                 <strong>Phát hiện tệp chưa được upload lên hosting (nguyên nhân phổ biến gây HTTP 500):</strong>
                 <ul class="mb-0 mt-2">
                     <?php foreach ($missingFiles as $mf): ?>
@@ -757,6 +761,22 @@ if (file_exists($logFilePath) && is_readable($logFilePath)) {
                 </ul>
             </div>
         <?php endif; ?>
+        <?php
+        $tdbPath = $rootBase . DIRECTORY_SEPARATOR . 'pages' . DIRECTORY_SEPARATOR . 'tim-doi-bong.php';
+        $tdbSize = file_exists($tdbPath) ? (int)@filesize($tdbPath) : -1;
+        $tdbPerm = file_exists($tdbPath) ? substr(sprintf('%o', @fileperms($tdbPath)), -4) : 'N/A';
+        ?>
+        <div class="border rounded p-2 px-3 bg-light small d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+            <span>
+                <code>pages/tim-doi-bong.php</code>:
+                <strong><?php echo $tdbSize >= 0 ? number_format($tdbSize) . ' bytes' : 'KHÔNG TỒN TẠI'; ?></strong>
+                | Quyền: <code><?php echo e($tdbPerm); ?></code>
+                | Đọc được: <strong><?php echo is_readable($tdbPath) ? 'Có' : 'Không'; ?></strong>
+            </span>
+            <a href="<?php echo BASE_URL; ?>/pages/tim-doi-bong.php?debug=1" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2">
+                Mở kiểm tra ?debug=1
+            </a>
+        </div>
     </div>
 </div>
 

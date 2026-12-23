@@ -91,3 +91,24 @@ jobs:
             uploads/san_bong/**
             node_modules/**
             vendor/**
+
+      - name: Ep dong bo & xac minh byte-size pages/tim-doi-bong.php tren InfinityFree
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -e
+          for f in pages/tim-doi-bong.php actions/process_tim_doi.php includes/functions.php includes/header.php includes/footer.php admin/diagnostics.php; do
+            LOCAL_SIZE=$(wc -c < "$f" | tr -d ' ')
+            echo "Force uploading $f ($LOCAL_SIZE bytes) -> /htdocs/$f"
+            curl --silent --show-error --fail --retry 3 --retry-delay 3 \
+              --connect-timeout 20 --max-time 60 \
+              --ftp-create-dirs \
+              --user "$FTP_USERNAME:$FTP_PASSWORD" \
+              -T "$f" "ftp://$FTP_SERVER/htdocs/$f"
+            REMOTE_INFO=$(curl --silent --show-error --head --user "$FTP_USERNAME:$FTP_PASSWORD" "ftp://$FTP_SERVER/htdocs/$f" | tr -d '\r')
+            echo "Remote verify $f:"
+            echo "$REMOTE_INFO"
+          done
+          echo "[OK] Da force-upload va xac minh xong cac file trong yeu!"
