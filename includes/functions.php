@@ -591,16 +591,19 @@ function canManageMatchPost($post, $currentUser = null) {
     if (!$currentUser && function_exists('getCurrentUser')) {
         $currentUser = getCurrentUser();
     }
+    if (!is_array($post)) {
+        return false;
+    }
     // Admin toàn quyền
     if ($currentUser && (int)($currentUser['vai_tro_id'] ?? 0) === 1) {
         return true;
     }
     // Chủ tin đăng khi đã đăng nhập
-    if ($currentUser && !empty($post['nguoi_dung_id']) && (int)$post['nguoi_dung_id'] === (int)$currentUser['id']) {
+    if ($currentUser && !empty($post['nguoi_dung_id']) && (int)$post['nguoi_dung_id'] === (int)($currentUser['id'] ?? 0)) {
         return true;
     }
     // Tin do khách đăng trong session hiện tại
-    if (!empty($_SESSION['my_posted_match_ids']) && in_array((int)$post['id'], $_SESSION['my_posted_match_ids'])) {
+    if (!empty($_SESSION['my_posted_match_ids']) && is_array($_SESSION['my_posted_match_ids']) && in_array((int)($post['id'] ?? 0), $_SESSION['my_posted_match_ids'])) {
         return true;
     }
     return false;

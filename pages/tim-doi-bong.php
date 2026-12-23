@@ -6,43 +6,88 @@
  */
 $pageTitle = 'Tìm Đối Đá Bóng - Kết Nối Đội Bóng Quanh Sân';
 
-// Nạp an toàn các file phụ thuộc
-require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/../includes/auth.php';
-
-// Cơ chế debug an toàn theo môi trường:
+// Block debug tạm thời an toàn:
 // - Mặc định TẮT hiển thị lỗi trên production (bongda16h.free.nf)
-// - Chỉ cho phép hiện chi tiết chẩn đoán khi đang ở Localhost HOẶC đã đăng nhập Admin kèm ?debug_tim_doi=1
-$isLocalEnv = isset($isLocal)
-    ? (bool)$isLocal
-    : (in_array(preg_replace('/:\d+$/', '', strtolower((string)($_SERVER['HTTP_HOST'] ?? ''))), ['localhost', '127.0.0.1'], true) || php_sapi_name() === 'cli');
-$isAdminDebug = function_exists('isAdmin') && isAdmin() && isset($_GET['debug_tim_doi']) && $_GET['debug_tim_doi'] === '1';
-$canShowDebug = $isLocalEnv || $isAdminDebug;
+// - Chỉ bật chi tiết lỗi (đã che mật khẩu/DB_USER) khi có ?debug=1 (hoặc ?debug_tim_doi=1) hoặc chạy ở Localhost
+$debugParam = (isset($_GET['debug']) && $_GET['debug'] === '1')
+    || (isset($_GET['debug_tim_doi']) && $_GET['debug_tim_doi'] === '1');
+$httpHostRaw = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+$hostNoPort  = preg_replace('/:\d+$/', '', $httpHostRaw);
+$isLocalEnv  = in_array($hostNoPort, ['localhost', '127.0.0.1'], true) || (php_sapi_name() === 'cli');
 
-$baseUrl = defined('BASE_URL') ? BASE_URL : '';
+if ($debugParam) {
+    @ini_set('display_errors', '0'); // Không in thô ra ngoài tránh lộ thông tin DB; hiển thị qua hộp debug đã che bí mật bên dưới
+    @ini_set('log_errors', '1');
+    error_reporting(E_ALL & ~E_DEPRECATED & ~E_STRICT);
+}
+
 $pageErrors = [];
 $pageNotice = '';
 
 /**
+ * Che thông tin nhạy cảm (DB_PASS, DB_USER, password=...) trước khi ghi log hoặc hiển thị debug
+ */
+$maskSecrets = function ($text) {
+    $str = (string)$text;
+    if (function_exists('bongdaLogMaskSecrets')) {
+        return bongdaLogMaskSecrets($str);
+    }
+    if (defined('DB_PASS') && DB_PASS !== '') {
+        $str = str_replace(DB_PASS, '***MASKED***', $str);
+    }
+    if (defined('DB_USER') && DB_USER !== '' && strlen(DB_USER) >= 4) {
+        $str = str_replace(DB_USER, '***MASKED***', $str);
+    }
+    return preg_replace('/(password|passwd|pwd|pass)\s*[:=]\s*[^\s;,&\'"\)]+/i', '$1=***MASKED***', $str);
+};
+
+/**
  * Ghi log lỗi an toàn cho trang tìm đối (che thông tin nhạy cảm, trả mã tra cứu)
  */
-$logTimDoiError = function ($tag, $msg, $line = 0) use (&$pageErrors) {
-    $refId = '';
+$logTimDoiError = function ($tag, $msg, $line = 0) use (&$pageErrors, $maskSecrets) {
+    $safeMsg = $maskSecrets($msg);
     if (function_exists('bongdaLogError')) {
-        $refId = bongdaLogError($tag, $msg, __FILE__, $line);
+        $refId = bongdaLogError($tag, $safeMsg, __FILE__, $line);
     } else {
-        $safeMsg = function_exists('bongdaLogMaskSecrets') ? bongdaLogMaskSecrets($msg) : $msg;
         @error_log("[{$tag}] {$safeMsg} in " . __FILE__ . ":{$line}");
         $refId = 'ERR-' . date('Ymd') . '-LOG';
     }
     $pageErrors[] = [
-        'ref' => $refId,
-        'tag' => $tag,
-        'msg' => function_exists('bongdaLogMaskSecrets') ? bongdaLogMaskSecrets($msg) : $msg
+        'ref'  => $refId,
+        'tag'  => $tag,
+        'line' => (int)$line,
+        'msg'  => $safeMsg
     ];
     return $refId;
 };
+
+// Nạp an toàn các file phụ thuộc (kiểm tra file_exists & try/catch tránh trắng trang 500 nếu thiếu file trên hosting)
+$depFiles = [
+    'database'  => __DIR__ . '/../config/database.php',
+    'functions' => __DIR__ . '/../includes/functions.php',
+    'auth'      => __DIR__ . '/../includes/auth.php'
+];
+foreach ($depFiles as $depKey => $depPath) {
+    if (!file_exists($depPath)) {
+        $logTimDoiError('MISSING_DEP_' . strtoupper($depKey), 'Không tìm thấy file phụ thuộc: ' . basename($depPath), __LINE__);
+        continue;
+    }
+    try {
+        require_once $depPath;
+    } catch (Throwable $e) {
+        $logTimDoiError('REQ_' . strtoupper($depKey), $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')', __LINE__);
+    }
+}
+
+if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+    @session_start();
+}
+
+// Tính lại cờ môi trường sau khi nạp config/database.php
+$isLocalEnv = isset($isLocal) ? (bool)$isLocal : $isLocalEnv;
+$canShowDebug = $isLocalEnv || $debugParam;
+
+$baseUrl = defined('BASE_URL') ? BASE_URL : '';
 
 // Fallback nội bộ an toàn nếu helper ở includes/functions.php bị thiếu do đồng bộ lệch file
 $safeSanitize = function ($val) {
@@ -79,8 +124,8 @@ $safeFormatTime = function ($timeStr) {
 };
 
 $safeStartsWithHttp = function ($str) {
-    $s = ltrim((string)$str);
-    return stripos($s, 'http://') === 0 || stripos($s, 'https://') === 0;
+    $s = strtolower(ltrim((string)$str));
+    return $s !== '' && (strpos($s, 'http://') === 0 || strpos($s, 'https://') === 0);
 };
 
 $safeCsrfField = function () use ($safeEscape) {
@@ -408,8 +453,33 @@ if ($pdo instanceof PDO) {
 
 $defaultAvatarUrl = 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=400&q=80';
 
-require_once __DIR__ . '/../includes/header.php';
+$headerPath = __DIR__ . '/../includes/header.php';
+$headerLoaded = false;
+if (file_exists($headerPath) && function_exists('str_contains') && function_exists('str_ends_with') && function_exists('e') && function_exists('getCurrentUser')) {
+    try {
+        require_once $headerPath;
+        $headerLoaded = true;
+    } catch (Throwable $e) {
+        $logTimDoiError('REQ_HEADER', $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')', __LINE__);
+    }
+} elseif (!file_exists($headerPath)) {
+    $logTimDoiError('MISSING_HEADER', 'Không tìm thấy includes/header.php', __LINE__);
+}
+
+if (!$headerLoaded):
 ?>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><?php echo $safeEscape($pageTitle); ?> - BongDa16h</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="<?php echo $safeEscape($baseUrl); ?>/assets/css/style.css">
+</head>
+<body>
+<?php endif; ?>
 
 <section class="page-hero-bar">
     <div class="container">
@@ -435,13 +505,17 @@ require_once __DIR__ . '/../includes/header.php';
     <?php endif; ?>
 
     <?php if ($canShowDebug && !empty($pageErrors)): ?>
-        <div class="alert alert-danger border-0 shadow-sm rounded-4 mb-4">
-            <div class="fw-bold mb-1"><i class="bi bi-bug-fill me-1"></i> Chẩn đoán kỹ thuật (chỉ hiển thị cho Local/Admin):</div>
+        <div class="alert alert-danger border-0 shadow-sm rounded-4 mb-4 alert-permanent">
+            <div class="fw-bold mb-1"><i class="bi bi-bug-fill me-1"></i> Thông tin Debug tạm thời (đã che mật khẩu DB — chỉ hiện khi Localhost hoặc có <code>?debug=1</code>):</div>
             <ul class="small mb-0">
                 <?php foreach ($pageErrors as $errItem): ?>
-                    <li><code>[<?php echo $safeEscape($errItem['ref']); ?>] [<?php echo $safeEscape($errItem['tag']); ?>] <?php echo $safeEscape($errItem['msg']); ?></code></li>
+                    <li><code>[<?php echo $safeEscape($errItem['ref']); ?>] [<?php echo $safeEscape($errItem['tag']); ?>] (dòng <?php echo (int)($errItem['line'] ?? 0); ?>): <?php echo $safeEscape($errItem['msg']); ?></code></li>
                 <?php endforeach; ?>
             </ul>
+        </div>
+    <?php elseif ($debugParam && empty($pageErrors)): ?>
+        <div class="alert alert-success border-0 shadow-sm rounded-4 mb-4 alert-permanent">
+            <i class="bi bi-check-circle-fill me-1"></i> Debug: Không ghi nhận exception/lỗi PHP/SQL nào trên <code>pages/tim-doi-bong.php</code>. (PHP <?php echo $safeEscape(PHP_VERSION); ?> | Số tin tải được: <?php echo count($matches); ?> | Cụm sân: <?php echo count($allCumSan); ?> | Sân: <?php echo count($allSanBong); ?>)
         </div>
     <?php endif; ?>
 
@@ -997,4 +1071,20 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<?php require_once __DIR__ . '/../includes/footer.php'; ?>
+<?php
+$footerPath = __DIR__ . '/../includes/footer.php';
+$footerLoaded = false;
+if ($headerLoaded && file_exists($footerPath)) {
+    try {
+        require_once $footerPath;
+        $footerLoaded = true;
+    } catch (Throwable $e) {
+        $logTimDoiError('REQ_FOOTER', $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')', __LINE__);
+    }
+}
+if (!$footerLoaded):
+?>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+<?php endif; ?>

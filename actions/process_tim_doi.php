@@ -121,7 +121,7 @@ if ($action === 'add') {
         ]);
 
         $newId = (int)$pdo->lastInsertId();
-        if (!isset($_SESSION['my_posted_match_ids'])) {
+        if (!isset($_SESSION['my_posted_match_ids']) || !is_array($_SESSION['my_posted_match_ids'])) {
             $_SESSION['my_posted_match_ids'] = [];
         }
         $_SESSION['my_posted_match_ids'][] = $newId;
