@@ -37,7 +37,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <h5 class="fw-bold">Hotline Tổng Đài</h5>
                 <p class="text-muted small">Hỗ trợ đặt sân khẩn cấp, tìm đối tác giao hữu</p>
-                <div class="fs-5 fw-bold text-success mt-auto">0981 122 334</div>
+                <div class="fs-5 fw-bold text-success mt-auto">0898785001</div>
             </div>
         </div>
 

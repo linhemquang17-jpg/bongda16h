@@ -198,7 +198,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="col-md-4">
                         <small class="text-muted d-block">Hotline đặt sân</small>
-                        <span class="fs-5 fw-bold text-primary"><?php echo e($pitch['so_dien_thoai_lien_he'] ?? '0981 122 334'); ?></span>
+                        <span class="fs-5 fw-bold text-primary"><?php echo e($pitch['so_dien_thoai_lien_he'] ?? '0898 785 001'); ?></span>
                     </div>
                 </div>
 
@@ -409,7 +409,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="d-flex align-items-center">
                         <i class="bi bi-headset text-warning fs-5 me-2"></i>
-                        <span>Hỗ trợ hotline: <?php echo e($pitch['so_dien_thoai_lien_he'] ?? '0981 122 334'); ?></span>
+                        <span>Hỗ trợ hotline: <?php echo e($pitch['so_dien_thoai_lien_he'] ?? '0898 785 001'); ?></span>
                     </div>
                 </div>
             </div>
