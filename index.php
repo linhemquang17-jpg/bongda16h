@@ -461,7 +461,7 @@ require_once __DIR__ . '/includes/header.php';
 
                             <h5 class="fw-bold text-navy mb-2"><?php echo e($cum['ten_cum_san']); ?></h5>
                             <p class="text-muted small mb-2"><i class="bi bi-geo-alt-fill text-danger me-1"></i> <?php echo e($cum['dia_chi']); ?></p>
-                            <p class="text-muted small mb-3"><i class="bi bi-telephone-fill text-primary me-1"></i> <?php echo e($cum['so_dien_thoai_lien_he'] ?: '0981 122 334'); ?></p>
+                            <p class="text-muted small mb-3"><i class="bi bi-telephone-fill text-primary me-1"></i> <?php echo e($cum['so_dien_thoai_lien_he'] ?: '0898785001'); ?></p>
 
                             <div class="mt-auto d-flex gap-2 pt-3 border-top">
                                 <a href="<?php echo e($mapUrl); ?>" target="_blank" class="btn btn-outline-danger btn-sm flex-fill rounded-3">

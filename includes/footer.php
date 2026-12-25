@@ -20,7 +20,7 @@
                     <a href="<?php echo BASE_URL; ?>/pages/lien-he.php" class="footer-social-btn" aria-label="Facebook"><i class="bi bi-facebook"></i></a>
                     <a href="<?php echo BASE_URL; ?>/pages/lien-he.php" class="footer-social-btn" aria-label="YouTube"><i class="bi bi-youtube"></i></a>
                     <a href="<?php echo BASE_URL; ?>/pages/lien-he.php" class="footer-social-btn" aria-label="TikTok"><i class="bi bi-tiktok"></i></a>
-                    <a href="tel:0981122334" class="footer-social-btn" aria-label="Hotline"><i class="bi bi-telephone-fill"></i></a>
+                    <a href="tel:0898785001" class="footer-social-btn" aria-label="Hotline"><i class="bi bi-telephone-fill"></i></a>
                 </div>
             </div>
 
@@ -50,7 +50,7 @@
                 <h5>Thông tin liên hệ</h5>
                 <ul class="list-unstyled text-light text-opacity-75 small mb-0">
                     <li class="mb-2 d-flex align-items-start gap-2"><i class="bi bi-geo-alt-fill text-success mt-1"></i> <span>TP. Vinh, Nghệ An</span></li>
-                    <li class="mb-2 d-flex align-items-center gap-2"><i class="bi bi-telephone-fill text-success"></i> <a href="tel:0981122334" class="text-decoration-none text-white fw-semibold">Hotline: 0981 122 334</a></li>
+                    <li class="mb-2 d-flex align-items-center gap-2"><i class="bi bi-telephone-fill text-success"></i> <a href="tel:0898785001" class="text-decoration-none text-white fw-semibold">Hotline: 0898 785 001</a></li>
                     <li class="mb-2 d-flex align-items-center gap-2"><i class="bi bi-envelope-fill text-success"></i> <a href="mailto:contact@bongda16h.vn" class="text-decoration-none text-light text-opacity-75">contact@bongda16h.vn</a></li>
                     <li class="mb-0 d-flex align-items-center gap-2"><i class="bi bi-clock-fill text-success"></i> <span>Mở cửa: 05:30 - 23:00 hàng ngày</span></li>
                 </ul>

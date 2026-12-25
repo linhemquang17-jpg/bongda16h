@@ -85,7 +85,7 @@ try {
 $calcTime = calculatePitchPrice($booking['gia_theo_gio'], $booking['gio_bat_dau'], $booking['gio_ket_thuc']);
 $pitchFee = $calcTime['valid'] ? $calcTime['total'] : 0;
 
-$qrBankUrl = "https://img.vietqr.io/image/MB-0981122334-compact2.png?amount=" . (int)$booking['tong_tien'] . "&addInfo=BD16H" . $booking['id'] . "&accountName=BONGDA16H%20SPORT";
+$qrBankUrl = "https://img.vietqr.io/image/MB-0898785001-compact2.png?amount=" . (int)$booking['tong_tien'] . "&addInfo=BD16H" . $booking['id'] . "&accountName=BONGDA16H%20SPORT";
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -250,8 +250,8 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
 
                     <div class="small bg-light p-3 rounded-3">
-                        <div><strong>Ngân hàng:</strong> MBBank (Quân Đội)</div>
-                        <div><strong>Số tài khoản:</strong> <code>0898785001</code></div>
+                        <div><strong>Ngân hàng:</strong> TECHCOMBANK (TECHCOMBANK)</div>
+                        <div><strong>Số tài khoản:</strong> <code>1907 4785 1480 15</code></div>
                         <div><strong>Chủ tài khoản:</strong> BONGDA16H SPORT</div>
                         <div><strong>Số tiền:</strong> <span class="text-danger fw-bold"><?php echo formatCurrency($booking['tong_tien']); ?></span></div>
                         <div><strong>Nội dung CK:</strong> <code class="text-danger fw-bold">BD16H<?php echo $booking['id']; ?></code></div>
